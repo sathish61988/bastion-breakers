@@ -15,7 +15,7 @@
   const LOBBY_URL = "https://tapzone-arcade-lobby.vercel.app";
   const FIREBASE_DB_URL = "https://tapzone-arcade-default-rtdb.asia-southeast1.firebasedatabase.app";
   const urlParams = new URLSearchParams(window.location.search);
-  const DEFAULT_ADSGRAM_BLOCK_ID = "63871";
+  const DEFAULT_ADSGRAM_BLOCK_ID = "64076";
   const rawBlockId = (urlParams.get("blockId") || "").trim();
   const ADSGRAM_BLOCK_ID = /^\d+$/.test(rawBlockId) ? rawBlockId : DEFAULT_ADSGRAM_BLOCK_ID;
 
@@ -169,7 +169,7 @@
 
   function goToLobby() {
     cleanupPresence();
-    const hash = window.location.hash || sessionStorage.getItem("tz_tg_hash") || "";
+    const hash = (window.__tzAdsgram && window.__tzAdsgram.getFullHash()) || window.location.hash || sessionStorage.getItem("tz_full_tg_hash") || localStorage.getItem("tz_full_tg_hash") || sessionStorage.getItem("tz_tg_hash") || "";
     let target = LOBBY_URL;
     if (hash.includes("tgWebAppData")) {
       target = `${LOBBY_URL}${hash.startsWith("#") ? hash : "#" + hash}`;

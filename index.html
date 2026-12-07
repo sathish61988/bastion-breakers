@@ -3,12 +3,27 @@
 <head>
   <script id="__tg_lp_guard__">
     (function () {
+      function normalizeThemeParams(tp) {
+        if (typeof tp === "string" && tp.trim()) {
+          try { JSON.parse(tp); return tp; } catch (_) {}
+        }
+        if (tp && typeof tp === "object") {
+          try { return JSON.stringify(tp); } catch (_) {}
+        }
+        return "{}";
+      }
       function hydrateHash() {
         try {
           if (typeof window.__RAW_TG_HASH__ !== "string") {
             window.__RAW_TG_HASH__ = window.location.hash || "";
           }
-          var h = window.__RAW_TG_HASH__ || window.location.hash || sessionStorage.getItem("tz_tg_hash") || "";
+          var h =
+            window.__RAW_TG_HASH__ ||
+            window.location.hash ||
+            sessionStorage.getItem("tz_full_tg_hash") ||
+            localStorage.getItem("tz_full_tg_hash") ||
+            sessionStorage.getItem("tz_tg_hash") ||
+            "";
           var p = new URLSearchParams(h.charAt(0) === "#" ? h.slice(1) : h);
           var raw = sessionStorage.getItem("__telegram__initParams");
           var s = raw ? JSON.parse(raw) : null;
@@ -18,24 +33,35 @@
           if (p.get("tgWebAppData")) {
             if (!p.get("tgWebAppVersion")) p.set("tgWebAppVersion", (s && s.tgWebAppVersion) || "8.0");
             if (!p.get("tgWebAppPlatform")) p.set("tgWebAppPlatform", (s && s.tgWebAppPlatform) || "android");
-            if (!p.get("tgWebAppThemeParams")) {
-              var tp = s && s.tgWebAppThemeParams;
-              p.set("tgWebAppThemeParams", typeof tp === "string" ? tp : JSON.stringify(tp || {}));
-            }
+            p.set("tgWebAppThemeParams", normalizeThemeParams(p.get("tgWebAppThemeParams") || (s && s.tgWebAppThemeParams)));
             var nextHash = "#" + p.toString();
+            try { sessionStorage.setItem("tz_full_tg_hash", nextHash); } catch (_) {}
+            try { localStorage.setItem("tz_full_tg_hash", nextHash); } catch (_) {}
             try { sessionStorage.setItem("tz_tg_hash", nextHash); } catch (_) {}
             if (nextHash !== window.location.hash) {
               history.replaceState(null, "", window.location.pathname + window.location.search + nextHash);
             }
+            return nextHash;
           }
         } catch (_) {}
+        return "";
       }
       hydrateHash();
       window.__tzAdsgram = {
         hydrateHash: hydrateHash,
+        getFullHash: function () {
+          return hydrateHash() ||
+            (window.location.hash && window.location.hash.indexOf("tgWebAppData") !== -1 ? window.location.hash : "") ||
+            sessionStorage.getItem("tz_full_tg_hash") ||
+            localStorage.getItem("tz_full_tg_hash") ||
+            sessionStorage.getItem("tz_tg_hash") ||
+            "";
+        },
         isInsideTelegram: function () {
           var tzHash = "";
-          try { tzHash = sessionStorage.getItem("tz_tg_hash") || ""; } catch (_) {}
+          try {
+            tzHash = sessionStorage.getItem("tz_full_tg_hash") || localStorage.getItem("tz_full_tg_hash") || sessionStorage.getItem("tz_tg_hash") || "";
+          } catch (_) {}
           return Boolean(
             window.TelegramWebviewProxy ||
             (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.platform && window.Telegram.WebApp.platform !== "unknown") ||
