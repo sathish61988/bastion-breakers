@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script id="__tg_lp_guard__">
+    (function () {
+      function hydrateHash() {
+        try {
+          if (typeof window.__RAW_TG_HASH__ !== "string") {
+            window.__RAW_TG_HASH__ = window.location.hash || "";
+          }
+          var h = window.__RAW_TG_HASH__ || window.location.hash || sessionStorage.getItem("tz_tg_hash") || "";
+          var p = new URLSearchParams(h.charAt(0) === "#" ? h.slice(1) : h);
+          var raw = sessionStorage.getItem("__telegram__initParams");
+          var s = raw ? JSON.parse(raw) : null;
+          if (!p.get("tgWebAppData") && s && s.tgWebAppData) {
+            p.set("tgWebAppData", s.tgWebAppData);
+          }
+          if (p.get("tgWebAppData")) {
+            if (!p.get("tgWebAppVersion")) p.set("tgWebAppVersion", (s && s.tgWebAppVersion) || "8.0");
+            if (!p.get("tgWebAppPlatform")) p.set("tgWebAppPlatform", (s && s.tgWebAppPlatform) || "android");
+            if (!p.get("tgWebAppThemeParams")) {
+              var tp = s && s.tgWebAppThemeParams;
+              p.set("tgWebAppThemeParams", typeof tp === "string" ? tp : JSON.stringify(tp || {}));
+            }
+            var nextHash = "#" + p.toString();
+            try { sessionStorage.setItem("tz_tg_hash", nextHash); } catch (_) {}
+            if (nextHash !== window.location.hash) {
+              history.replaceState(null, "", window.location.pathname + window.location.search + nextHash);
+            }
+          }
+        } catch (_) {}
+      }
+      hydrateHash();
+      window.__tzAdsgram = {
+        hydrateHash: hydrateHash,
+        isInsideTelegram: function () {
+          var tzHash = "";
+          try { tzHash = sessionStorage.getItem("tz_tg_hash") || ""; } catch (_) {}
+          return Boolean(
+            window.TelegramWebviewProxy ||
+            (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.platform && window.Telegram.WebApp.platform !== "unknown") ||
+            (window.location.hash || "").indexOf("tgWebAppData") !== -1 ||
+            (window.__RAW_TG_HASH__ || "").indexOf("tgWebAppData") !== -1 ||
+            tzHash.indexOf("tgWebAppData") !== -1
+          );
+        },
+        waitForSdk: function (timeoutMs) {
+          return new Promise(function (resolve) {
+            if (window.Adsgram && typeof window.Adsgram.init === "function") return resolve(window.Adsgram);
+            var start = Date.now();
+            var iv = setInterval(function () {
+              if (window.Adsgram && typeof window.Adsgram.init === "function") {
+                clearInterval(iv);
+                resolve(window.Adsgram);
+              } else if (Date.now() - start >= (timeoutMs || 3000)) {
+                clearInterval(iv);
+                resolve(null);
+              }
+            }, 100);
+          });
+        },
+        getBlockId: function (defaultId) {
+          try {
+            var q = new URLSearchParams(window.location.search).get("blockId");
+            if (q && /^\d+$/.test(q.trim())) return q.trim();
+          } catch (_) {}
+          return String(defaultId);
+        }
+      };
+    })();
+  </script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Bastion Breakers</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Persistent Top Bar -->
+    <header id="top-bar">
+      <div class="top-left">
+        <button id="lobby-btn" class="hud-pill hud-btn" type="button" title="Return to TapZone Lobby">
+          <span class="btn-ico">←</span> Lobby
+        </button>
+        <button id="home-btn" class="hud-pill hud-btn hidden" type="button" title="Home Menu">
+          🏠
+        </button>
+        <button id="mute-btn" class="hud-pill hud-btn" type="button" title="Toggle Sound">
+          🔊
+        </button>
+      </div>
+      <div class="top-center">
+        <div id="stage-badge" class="hud-pill stage-pill">STAGE 1 / 25</div>
+      </div>
+      <div class="top-right">
+        <div class="hud-pill coin-pill">
+          <span>🪙</span>
+          <span id="coin-value">0</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- In-Battle HUD -->
+    <div id="battle-hud" class="hidden">
+      <div class="hp-row">
+        <div class="hp-card">
+          <div class="hp-meta">
+            <span class="hp-label">YOUR BASTION</span>
+            <span id="player-hp-text" class="hp-val">500 / 500</span>
+          </div>
+          <div class="hp-track">
+            <div id="player-hp-fill" class="hp-fill player-fill" style="width: 100%"></div>
+          </div>
+        </div>
+
+        <div class="turn-center">
+          <div id="turn-pill" class="turn-pill">DRAG TO AIM</div>
+          <div id="salvo-pill" class="salvo-pill">🚀 x3</div>
+        </div>
+
+        <div class="hp-card">
+          <div class="hp-meta">
+            <span id="enemy-name-label" class="hp-label">ENEMY BASTION</span>
+            <span id="enemy-hp-text" class="hp-val">500 / 500</span>
+          </div>
+          <div class="hp-track">
+            <div id="enemy-hp-fill" class="hp-fill enemy-fill" style="width: 100%"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="aim-hint" class="aim-hint">
+        Drag to aim your rocket salvo through the glowing canyon multiplier gates!
+      </div>
+    </div>
+
+    <!-- 3D CG Animated Home Screen (rgba(0,0,0,0.30) dark glass bordered panel) -->
+    <main id="home-screen" class="overlay-screen">
+      <div class="home-glass-card">
+        <div class="game-emblem">
+          <div class="emblem-kicker">TAPZONE ARTILLERY SIEGE</div>
+          <h1 class="game-title-3d" data-text="BASTION BREAKERS">BASTION BREAKERS</h1>
+          <p class="game-sub">Multiply your rocket swarm &amp; shatter rolling enemy bastions!</p>
+        </div>
+
+        <div class="home-stage-summary">
+          <span id="home-stage-label">Current Stage: <strong>Stage 1</strong></span>
+          <span id="home-loadout-label" class="loadout-chip">Citadel · Rangers · Emerald</span>
+        </div>
+
+        <div class="home-actions">
+          <button id="play-btn" class="menu-btn menu-btn-primary" type="button">
+            ⚔️ PLAY BATTLE
+          </button>
+          <div class="menu-grid-2">
+            <button id="customize-btn" class="menu-btn" type="button">
+              🎨 CUSTOMIZE
+            </button>
+            <button id="upgrades-btn" class="menu-btn" type="button">
+              🔧 UPGRADES
+              <span id="home-upg-dot" class="notify-dot"></span>
+            </button>
+          </div>
+          <div class="menu-grid-2">
+            <button id="stages-btn" class="menu-btn" type="button">
+              🗺️ STAGES (1-25)
+            </button>
+            <button id="home-ad-btn" class="menu-btn menu-btn-ad" type="button">
+              📺 +150 COINS (AD)
+            </button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Customize Armory Modal -->
+    <section id="customize-modal" class="modal-backdrop hidden" aria-hidden="true">
+      <div class="modal-card modal-wide">
+        <div class="modal-head">
+          <div>
+            <h2>🎨 Customization Armory</h2>
+            <p class="modal-sub">Unlock &amp; equip fort styles, gunners, and plasma themes</p>
+          </div>
+          <button id="close-customize-btn" class="close-btn" type="button">✕</button>
+        </div>
+
+        <div class="tab-row" role="tablist">
+          <button class="tab-btn active" data-cust-tab="fort" type="button">🏰 Fort (4)</button>
+          <button class="tab-btn" data-cust-tab="crew" type="button">🪖 Crew (4)</button>
+          <button class="tab-btn" data-cust-tab="theme" type="button">🌈 Color (6)</button>
+        </div>
+
+        <div id="customize-grid" class="customize-grid"></div>
+      </div>
+    </section>
+
+    <!-- Upgrades Modal -->
+    <section id="upgrades-modal" class="modal-backdrop hidden" aria-hidden="true">
+      <div class="modal-card">
+        <div class="modal-head">
+          <div>
+            <h2>🔧 Siege Upgrades</h2>
+            <p class="modal-sub">Coins: <strong id="upg-coins-label">0</strong> 🪙</p>
+          </div>
+          <button id="close-upgrades-btn" class="close-btn" type="button">✕</button>
+        </div>
+        <div id="upgrades-list" class="upgrades-list"></div>
+      </div>
+    </section>
+
+    <!-- Stages Modal -->
+    <section id="stages-modal" class="modal-backdrop hidden" aria-hidden="true">
+      <div class="modal-card modal-wide">
+        <div class="modal-head">
+          <div>
+            <h2>🗺️ Campaign Stages (1–25)</h2>
+            <p class="modal-sub">Conquer enemy bastions &amp; breach canyon deflector shields</p>
+          </div>
+          <button id="close-stages-btn" class="close-btn" type="button">✕</button>
+        </div>
+        <div id="stages-grid" class="stages-grid"></div>
+      </div>
+    </section>
+
+    <!-- Victory / Defeat Overlay -->
+    <section id="result-overlay" class="modal-backdrop hidden" aria-hidden="true">
+      <div class="modal-card result-card">
+        <div id="result-badge" class="result-badge">VICTORY!</div>
+        <h2 id="result-title">Enemy Bastion Shattered!</h2>
+        <p id="result-subtitle">Stage 1 cleared with devastating precision.</p>
+        <div id="result-stars" class="result-stars">⭐⭐⭐</div>
+        <div class="result-reward-box">
+          <span>Reward Earned</span>
+          <strong id="result-coins">+120 🪙</strong>
+        </div>
+        <div class="result-actions">
+          <button id="double-coins-ad-btn" class="menu-btn menu-btn-ad" type="button">
+            📺 2x VICTORY COINS (AD)
+          </button>
+          <button id="result-primary-btn" class="menu-btn menu-btn-primary" type="button">
+            NEXT STAGE →
+          </button>
+          <button id="result-home-btn" class="menu-btn" type="button">
+            🏠 HOME MENU
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
