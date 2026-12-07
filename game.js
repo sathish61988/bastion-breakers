@@ -295,8 +295,8 @@
     bgmTimer = setInterval(() => {
       if (isMuted || !audioCtx || audioCtx.state !== "running") return;
       const note = BGM_NOTES[bgmStep % BGM_NOTES.length];
-      playTone(note, 0.24, "triangle", 0.028);
-      if (bgmStep % 4 === 0) playTone(note * 0.5, 0.3, "sine", 0.032);
+      playTone(note, 0.24, "triangle", 0.054);
+      if (bgmStep % 4 === 0) playTone(note * 0.5, 0.3, "sine", 0.062);
       bgmStep++;
     }, 340);
   }
@@ -1246,17 +1246,17 @@
 
   function buildStageDeflectors(cfg) {
     const list = [];
-    const targetGates = [GATES[0], GATES[1], GATES[2]];
     for (let i = 0; i < cfg.shieldCount; i++) {
-      const g = targetGates[i % targetGates.length];
+      const minY = 220;
+      const maxY = 565;
       list.push({
         x: 1125 + (i % 2) * 18,
-        baseY: g.baseY,
-        y: g.baseY,
+        minY,
+        maxY,
+        y: (minY + maxY) * 0.5,
         h: cfg.shieldHeight,
-        amp: 78,
-        speed: cfg.shieldSpeed + i * 0.32,
-        phase: i * 1.8
+        speed: cfg.shieldSpeed + i * 0.28,
+        phase: i * 2.1
       });
     }
     return list;
@@ -1790,7 +1790,8 @@
     });
 
     deflectors.forEach((d) => {
-      d.y = d.baseY + Math.sin(worldTime * d.speed + d.phase) * d.amp;
+      const t = 0.5 - 0.5 * Math.cos(worldTime * d.speed + d.phase);
+      d.y = d.minY + t * (d.maxY - d.minY);
     });
 
     updateCastleMotion(playerCastle, dt);
