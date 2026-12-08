@@ -80,6 +80,21 @@
     });
   }
 
+  let isAdPlaying = false;
+
+  function updateRotateOverlay() {
+    const overlay = document.getElementById("rotateLandscapeOverlay");
+    if (!overlay) return;
+    let dismissed = false;
+    try {
+      dismissed = sessionStorage.getItem("bb_portrait_dismissed") === "1";
+    } catch (_) {}
+    const isPortraitMobile = window.innerHeight > window.innerWidth && window.innerWidth < 768;
+    const shouldShow = isPortraitMobile && !dismissed && !isAdPlaying;
+    overlay.classList.toggle("hidden", !shouldShow);
+    overlay.setAttribute("aria-hidden", shouldShow ? "false" : "true");
+  }
+
   async function showRewardedAd(onReward, onFinally) {
     hydrateTelegramHash();
     if (!isInsideTelegramEnv()) {
@@ -93,6 +108,8 @@
       if (onFinally) onFinally();
       return;
     }
+    isAdPlaying = true;
+    updateRotateOverlay();
     try {
       const ctrl = adController || sdk.init({ blockId: String(ADSGRAM_BLOCK_ID) });
       adController = ctrl;
@@ -102,6 +119,8 @@
       console.error("[AdsGram Error]", ADSGRAM_BLOCK_ID, err);
       showToast((err && (err.description || err.message)) || "Ad not filled right now, try again.");
     } finally {
+      isAdPlaying = false;
+      updateRotateOverlay();
       if (onFinally) onFinally();
     }
   }
@@ -118,6 +137,8 @@
       onContinue();
       return;
     }
+    isAdPlaying = true;
+    updateRotateOverlay();
     try {
       const ctrl = adController || sdk.init({ blockId: String(ADSGRAM_BLOCK_ID) });
       adController = ctrl;
@@ -125,6 +146,8 @@
     } catch (err) {
       console.warn("[AdsGram Next-Stage Skip/Error]", ADSGRAM_BLOCK_ID, err);
     } finally {
+      isAdPlaying = false;
+      updateRotateOverlay();
       onContinue();
     }
   }
@@ -702,6 +725,8 @@
 
   const WORLD_W = 2400;
   const WORLD_H = 1100;
+  const BASE_WORLD_WIDTH = 2240;
+  const BASE_WORLD_HEIGHT = 780;
   const GRAVITY = 580;
   const FIXED_DT = 1 / 60;
   const INK = "#0f172a";
@@ -729,7 +754,9 @@
 
   let deflectors = [];
 
-  // Camera State
+  // Camera & Phase State (declared before resizeCanvas to avoid TDZ)
+  let gameState = "HOME"; // "HOME" | "BATTLE" | "RESULT"
+  let battlePhase = "aim"; // "aim" | "flight" | "impact_wait" | "enemy_turn" | "collapse"
   let camX = 1200;
   let camY = 540;
   let camZoom = 0.70;
@@ -738,14 +765,54 @@
   let camTargetZoom = 0.70;
   let camShake = 0;
 
+  function isLandscapeViewport() {
+    return canvas.width > canvas.height;
+  }
+
+  function getBaseViewportZoom() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const viewW = Math.max(1, canvas.width / dpr);
+    const viewH = Math.max(1, canvas.height / dpr);
+    return Math.min(viewW / BASE_WORLD_WIDTH, viewH / BASE_WORLD_HEIGHT);
+  }
+
   function resizeCanvas() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.floor(window.innerWidth * dpr);
     canvas.height = Math.floor(window.innerHeight * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (isLandscapeViewport()) {
+      camTargetX = 1200;
+      camTargetY = 485;
+      camTargetZoom = getBaseViewportZoom();
+      if (gameState === "HOME" || (gameState === "BATTLE" && battlePhase === "aim")) {
+        camX = camTargetX;
+        camY = camTargetY;
+        camZoom = camTargetZoom;
+      }
+    }
+    updateRotateOverlay();
   }
+
+  function handleOrientationResize() {
+    resizeCanvas();
+    setTimeout(resizeCanvas, 120);
+  }
+
   window.addEventListener("resize", resizeCanvas);
+  window.addEventListener("orientationchange", handleOrientationResize);
   resizeCanvas();
+
+  const continuePortraitBtn = document.getElementById("continue-portrait-btn");
+  if (continuePortraitBtn) {
+    continuePortraitBtn.addEventListener("click", () => {
+      try {
+        sessionStorage.setItem("bb_portrait_dismissed", "1");
+      } catch (_) {}
+      sfx.click();
+      updateRotateOverlay();
+    });
+  }
 
   function terrainHeightAt(x) {
     const { leftCliffBoost, rightCliffBoost, chasmHalfW } = stageLayout;
@@ -1626,8 +1693,6 @@
   // =========================================================================
   // 7. BATTLE, MANUAL DRIVE CONTROLS & UNLIMITED PROCEDURAL STAGES
   // =========================================================================
-  let gameState = "HOME"; // "HOME" | "BATTLE" | "RESULT"
-  let battlePhase = "aim"; // "aim" | "flight" | "impact_wait" | "enemy_turn" | "collapse"
   let phaseTimer = 0;
 
   let playerCastle = null;
@@ -1809,7 +1874,11 @@
     phaseTimer = 0;
     enemyVolleyTimer = isHomePreview ? 1.0 : 0;
 
-    if (isHomePreview) {
+    if (isLandscapeViewport()) {
+      camX = camTargetX = 1200;
+      camY = camTargetY = 485;
+      camZoom = camTargetZoom = getBaseViewportZoom();
+    } else if (isHomePreview) {
       camX = camTargetX = 1200;
       camY = camTargetY = 540;
       camZoom = camTargetZoom = 0.68;
@@ -2500,16 +2569,22 @@
     });
 
     if (gameState === "BATTLE") {
+      if (isLandscapeViewport() && battlePhase !== "collapse") {
+        // Fit full battlefield (Player Bastion, all 3 gates, Enemy Bastion) in landscape
+        camTargetX = 1200;
+        camTargetY = 485;
+        camTargetZoom = getBaseViewportZoom();
+      }
       if (battlePhase === "aim") {
         // Stabilize camera during active drag-aiming so finger/mouse never causes jitter
-        if (!isDragging && playerCastle) {
+        if (!isDragging && playerCastle && !isLandscapeViewport()) {
           camTargetX = playerCastle.x + 130;
           camTargetY = CASTLE_GROUND_Y - 125;
           camTargetZoom = 1.25;
         }
       } else if (battlePhase === "flight") {
         if ((anyPlayerRocket && leadPlayerRocket) || pendingSalvoQueue.length > 0) {
-          if (leadPlayerRocket) {
+          if (leadPlayerRocket && !isLandscapeViewport()) {
             if (leadPlayerRocket.x > 1620) {
               camTargetX = ENEMY_CASTLE_X - 110;
               camTargetY = CASTLE_GROUND_Y - 125;
@@ -2523,9 +2598,11 @@
         } else {
           battlePhase = "impact_wait";
           phaseTimer = 0.75;
-          camTargetX = ENEMY_CASTLE_X - 110;
-          camTargetY = CASTLE_GROUND_Y - 125;
-          camTargetZoom = 1.2;
+          if (!isLandscapeViewport()) {
+            camTargetX = ENEMY_CASTLE_X - 110;
+            camTargetY = CASTLE_GROUND_Y - 125;
+            camTargetZoom = 1.2;
+          }
         }
       } else if (battlePhase === "impact_wait") {
         phaseTimer -= dt;
@@ -2537,14 +2614,16 @@
         }
       } else if (battlePhase === "enemy_turn") {
         if (anyEnemyRocket && leadEnemyRocket) {
-          if (leadEnemyRocket.x < 720 && playerCastle) {
-            camTargetX = playerCastle.x + 120;
-            camTargetY = CASTLE_GROUND_Y - 125;
-            camTargetZoom = 1.2;
-          } else {
-            camTargetX = Math.max(700, Math.min(1700, leadEnemyRocket.x - 100));
-            camTargetY = 500;
-            camTargetZoom = 0.84;
+          if (!isLandscapeViewport()) {
+            if (leadEnemyRocket.x < 720 && playerCastle) {
+              camTargetX = playerCastle.x + 120;
+              camTargetY = CASTLE_GROUND_Y - 125;
+              camTargetZoom = 1.2;
+            } else {
+              camTargetX = Math.max(700, Math.min(1700, leadEnemyRocket.x - 100));
+              camTargetY = 500;
+              camTargetZoom = 0.84;
+            }
           }
         } else {
           phaseTimer -= dt;
@@ -2555,9 +2634,15 @@
         }
       } else if (battlePhase === "collapse") {
         const fallen = enemyCastle.collapsing ? enemyCastle : playerCastle;
-        camTargetX = fallen.x;
-        camTargetY = fallen.y - 110;
-        camTargetZoom = 1.25;
+        if (isLandscapeViewport()) {
+          camTargetX = fallen.x * 0.35 + 1200 * 0.65;
+          camTargetY = 500;
+          camTargetZoom = getBaseViewportZoom() * 1.15;
+        } else {
+          camTargetX = fallen.x;
+          camTargetY = fallen.y - 110;
+          camTargetZoom = 1.25;
+        }
         phaseTimer += dt;
         // 4-6 staggered secondary firework-style pop-boom explosions over burning tank treads
         while (collapseFireworks.length > 0 && phaseTimer >= collapseFireworks[0]) {
@@ -2574,9 +2659,15 @@
         }
       }
     } else if (gameState === "HOME") {
-      camTargetX = 1200 + Math.sin(worldTime * 0.25) * 140;
-      camTargetY = 530 + Math.cos(worldTime * 0.2) * 20;
-      camTargetZoom = 0.68 + Math.sin(worldTime * 0.18) * 0.04;
+      if (isLandscapeViewport()) {
+        camTargetX = 1200 + Math.sin(worldTime * 0.25) * 40;
+        camTargetY = 485 + Math.cos(worldTime * 0.2) * 10;
+        camTargetZoom = getBaseViewportZoom();
+      } else {
+        camTargetX = 1200 + Math.sin(worldTime * 0.25) * 140;
+        camTargetY = 530 + Math.cos(worldTime * 0.2) * 20;
+        camTargetZoom = 0.68 + Math.sin(worldTime * 0.18) * 0.04;
+      }
     }
 
     if (!(gameState === "BATTLE" && battlePhase === "aim" && isDragging)) {
