@@ -219,6 +219,7 @@
   const sessionId = `bb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const presenceUrl = `${FIREBASE_DB_URL}/online/${encodeURIComponent(sessionId)}.json`;
   const coinsUrl = `${FIREBASE_DB_URL}/users/${encodeURIComponent(uid)}/coins.json`;
+  const lastCoinSourceUrl = `${FIREBASE_DB_URL}/users/${encodeURIComponent(uid)}/lastCoinSource.json`;
 
   function updatePresence() {
     fetch(presenceUrl, {
@@ -737,19 +738,37 @@
     document.getElementById("stage-badge").textContent = `STAGE ${currentStage}`;
   }
 
+  let isFirebaseCoinsLoaded = false;
+  let serverCoins = 0;
+
+  function writeLastCoinSource(delta, before, after) {
+    try {
+      fetch(lastCoinSourceUrl, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repo: "bastion-breakers", delta, before, after, ts: Date.now() }),
+        keepalive: true
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
   function saveCoins(newAmount) {
+    if (!isFirebaseCoinsLoaded) return;
     const delta = Math.floor(newAmount) - totalCoins;
+    if (!Number.isFinite(delta) || delta === 0 || delta > 600) return;
     totalCoins = Math.max(0, Math.floor(newAmount));
     localStorage.setItem("tapzone_coins", String(totalCoins));
     renderCoinsAndBadges();
     fetch(coinsUrl, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((remote) => {
-        const base = typeof remote === "number" ? Math.max(0, Math.floor(remote)) : Math.max(0, totalCoins - delta);
+        const base = typeof remote === "number" ? Math.max(0, Math.floor(remote)) : serverCoins;
         const next = Math.max(0, base + delta);
+        serverCoins = next;
         totalCoins = next;
         localStorage.setItem("tapzone_coins", String(totalCoins));
         renderCoinsAndBadges();
+        writeLastCoinSource(delta, base, next);
         return fetch(coinsUrl, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -762,11 +781,11 @@
   fetch(coinsUrl, { cache: "no-store" })
     .then((r) => (r.ok ? r.json() : null))
     .then((remote) => {
-      if (typeof remote === "number") {
-        totalCoins = Math.max(0, Math.floor(remote));
-        localStorage.setItem("tapzone_coins", String(totalCoins));
-        renderCoinsAndBadges();
-      }
+      serverCoins = typeof remote === "number" ? Math.max(0, Math.floor(remote)) : 0;
+      totalCoins = serverCoins;
+      isFirebaseCoinsLoaded = true;
+      localStorage.setItem("tapzone_coins", String(totalCoins));
+      renderCoinsAndBadges();
     })
     .catch(() => {});
 
