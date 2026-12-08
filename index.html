@@ -118,6 +118,9 @@
         <button id="mute-btn" class="hud-pill hud-btn" type="button" title="Toggle Sound">
           🔊
         </button>
+        <button id="bgm-btn" class="hud-pill hud-btn" type="button" title="Toggle Music (BGM)">
+          🎵
+        </button>
       </div>
       <div class="top-center">
         <div id="stage-badge" class="hud-pill stage-pill">STAGE 1</div>
@@ -170,6 +173,16 @@
       <button id="drive-right-btn" class="drive-btn" type="button" aria-label="Drive Right">►</button>
     </div>
 
+    <!-- In-Battle AdsGram Rewarded Placements (Bottom-Right) -->
+    <div id="battle-ad-actions" class="battle-ad-actions hidden">
+      <button id="trial-rocket-ad-btn" class="battle-ad-btn hidden" type="button">
+        🏔️ Free Drill Rocket Trial (📺 AD)
+      </button>
+      <button id="repair-ad-btn" class="battle-ad-btn repair-ad-btn hidden" type="button">
+        🛡️ Repair +50% HP (📺 AD)
+      </button>
+    </div>
+
     <!-- 2D Cartoon Home Screen Overlay -->
     <main id="home-screen" class="overlay-screen">
       <div class="home-glass-card">
@@ -215,7 +228,7 @@
         <div class="modal-head">
           <div>
             <h2>🎨 Customization Armory</h2>
-            <p class="modal-sub">Unlock &amp; equip fort styles, gunners, and plasma themes</p>
+            <p class="modal-sub">Unlock &amp; equip fort styles, gunners, rockets, and plasma themes</p>
           </div>
           <button id="close-customize-btn" class="close-btn" type="button">✕</button>
         </div>
@@ -223,6 +236,7 @@
         <div class="tab-row" role="tablist">
           <button class="tab-btn active" data-cust-tab="fort" type="button">🏰 Fort (4)</button>
           <button class="tab-btn" data-cust-tab="crew" type="button">🪖 Crew (4)</button>
+          <button class="tab-btn" data-cust-tab="rocket" type="button">🚀 Rockets (5)</button>
           <button class="tab-btn" data-cust-tab="theme" type="button">🌈 Color (6)</button>
         </div>
 

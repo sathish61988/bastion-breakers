@@ -87,6 +87,11 @@ html, body {
   box-shadow: 0 2px 0 #0f172a;
 }
 
+.hud-btn.bgm-off {
+  opacity: 0.65;
+  background: #0f172a;
+}
+
 .stage-pill {
   background: #fde047;
   color: #111827;
@@ -265,6 +270,59 @@ html, body {
   transform: translateY(3px);
   box-shadow: 0 2px 0 #0f172a;
   background: #eab308;
+}
+
+/* In-Battle AdsGram Rewarded Placements (Bottom-Right) */
+.battle-ad-actions {
+  position: absolute;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  right: 16px;
+  z-index: 26;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.battle-ad-btn {
+  pointer-events: auto;
+  padding: 9px 14px;
+  border-radius: 14px;
+  border: 2.5px solid #0f172a;
+  background: #10b981;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 4px 0 #0f172a, inset 0 2px 0 #6ee7b7;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, background 0.12s ease;
+  white-space: nowrap;
+}
+
+.battle-ad-btn:hover {
+  background: #34d399;
+}
+
+.battle-ad-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #0f172a;
+}
+
+.battle-ad-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.repair-ad-btn {
+  background: #f59e0b;
+  color: #0f172a;
+  box-shadow: 0 4px 0 #0f172a, inset 0 2px 0 #fef08a;
+}
+
+.repair-ad-btn:hover {
+  background: #fbbf24;
 }
 
 /* Home Screen Overlay */
@@ -496,8 +554,20 @@ html, body {
 
 .tab-row {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
+}
+
+.cust-tier-badge {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #1e293b;
+  border: 1.5px solid #334155;
+  color: #fde047;
+  font-size: 10px;
+  font-weight: 900;
 }
 
 .tab-btn {
@@ -792,5 +862,12 @@ html, body {
   .drive-btn {
     width: 52px;
     height: 48px;
+  }
+  .tab-row {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .battle-ad-btn {
+    font-size: 11px;
+    padding: 7px 10px;
   }
 }

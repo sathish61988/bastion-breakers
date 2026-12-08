@@ -190,12 +190,15 @@
   if (lobbyBtn) lobbyBtn.addEventListener("click", goToLobby);
 
   // =========================================================================
-  // 2. PROCEDURAL WEB AUDIO API (BGM + SFX)
+  // 2. PROCEDURAL WEB AUDIO API (MEDIEVAL FANFARE + TACTILE COMBAT SFX)
   // =========================================================================
   let audioCtx = null;
   let bgmTimer = null;
   let bgmStep = 0;
   let isMuted = localStorage.getItem("bb_muted") === "1";
+  let isBgmOff = localStorage.getItem("bb_bgm_off") === "1";
+  let lastGateSfxTime = 0;
+  let lastDrillSfxTime = 0;
 
   function ensureAudio() {
     if (isMuted) return null;
@@ -209,63 +212,169 @@
     return audioCtx;
   }
 
-  function playTone(freq, duration, type = "triangle", volume = 0.12, slideTo = null) {
+  function playTone(freq, duration, type = "triangle", volume = 0.12, slideTo = null, delay = 0) {
     if (isMuted) return;
     const ctx = ensureAudio();
     if (!ctx) return;
-    const now = ctx.currentTime;
+    const now = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(freq, now);
     if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), now + duration);
-    gain.gain.setValueAtTime(volume, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + duration + 0.02);
+    osc.stop(now + duration + 0.03);
   }
 
-  function playNoiseBurst(duration = 0.25, volume = 0.16, lowpass = 650) {
+  function playNoiseBurst(duration = 0.25, volume = 0.16, filterFreq = 650, filterType = "lowpass", endFreq = null, delay = 0) {
     if (isMuted) return;
     const ctx = ensureAudio();
     if (!ctx) return;
+    const now = ctx.currentTime + delay;
     const bufferSize = Math.max(1, Math.floor(ctx.sampleRate * duration));
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.45));
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.42));
     }
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     const filter = ctx.createBiquadFilter();
-    filter.type = "lowpass";
-    filter.frequency.value = lowpass;
+    filter.type = filterType;
+    filter.frequency.setValueAtTime(filterFreq, now);
+    if (endFreq) {
+      filter.frequency.exponentialRampToValueAtTime(Math.max(60, endFreq), now + duration);
+    }
     const gain = ctx.createGain();
-    gain.gain.value = volume;
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
     src.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
-    src.start();
+    src.start(now);
+  }
+
+  function playBrassNote(freq, delay = 0, duration = 0.36, volume = 0.075) {
+    if (isMuted) return;
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const now = ctx.currentTime + delay;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(1600, now);
+    filter.frequency.exponentialRampToValueAtTime(850, now + duration);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.045);
+    gain.gain.setValueAtTime(volume * 0.85, now + duration * 0.7);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+
+    [-4, 4].forEach((detuneCents) => {
+      const osc = ctx.createOscillator();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(freq, now);
+      osc.detune.setValueAtTime(detuneCents, now);
+      osc.connect(filter);
+      osc.start(now);
+      osc.stop(now + duration + 0.04);
+    });
+
+    const sub = ctx.createOscillator();
+    sub.type = "triangle";
+    sub.frequency.setValueAtTime(freq * 0.5, now);
+    sub.connect(filter);
+    sub.start(now);
+    sub.stop(now + duration + 0.04);
+  }
+
+  function playSnareHit(delay = 0, volume = 0.08, accent = false) {
+    if (isMuted) return;
+    playNoiseBurst(accent ? 0.16 : 0.09, volume, accent ? 2200 : 1800, "bandpass", 950, delay);
+    playTone(accent ? 195 : 175, 0.08, "triangle", volume * 0.65, 95, delay);
+  }
+
+  function playMedievalFanfare(isVictory = false) {
+    if (isMuted) return;
+    const notes = isVictory
+      ? [
+          { f: 392, d: 0.0, len: 0.16 },
+          { f: 523.25, d: 0.14, len: 0.16 },
+          { f: 659.25, d: 0.28, len: 0.2 },
+          { f: 783.99, d: 0.46, len: 0.48 },
+          { f: 659.25, d: 0.92, len: 0.18 },
+          { f: 1046.5, d: 1.08, len: 0.65 }
+        ]
+      : [
+          { f: 293.66, d: 0.0, len: 0.2 },
+          { f: 440.0, d: 0.18, len: 0.2 },
+          { f: 523.25, d: 0.36, len: 0.24 },
+          { f: 587.33, d: 0.58, len: 0.52 }
+        ];
+    notes.forEach((n) => playBrassNote(n.f, n.d, n.len, isVictory ? 0.085 : 0.055));
+    // Marching snare drum roll + accent
+    const snareTimes = isVictory ? [0.0, 0.09, 0.18, 0.28, 0.46, 0.92, 1.08] : [0.0, 0.18, 0.36, 0.58];
+    snareTimes.forEach((t, idx) => playSnareHit(t, isVictory ? 0.08 : 0.05, idx === snareTimes.length - 1));
   }
 
   const sfx = {
-    launch() {
-      playTone(230, 0.22, "sawtooth", 0.09, 660);
-      playNoiseBurst(0.14, 0.08, 1250);
+    // Staggered Rocket Salvo Whoosh (fsst-fsst-fsst)
+    whoosh(idx = 0) {
+      const pitchShift = 1 + (idx % 5) * 0.11;
+      playNoiseBurst(0.13, 0.11, 2100 * pitchShift, "bandpass", 780 * pitchShift);
+      playTone(260 * pitchShift, 0.11, "triangle", 0.055, 580 * pitchShift);
     },
+    launch() {
+      this.whoosh(0);
+    },
+    // Multiplier Gate Cascade Pop (bloop-bloop-bloop)
     gate(mult) {
-      const base = mult >= 50 ? 780 : mult >= 20 ? 620 : 520;
-      playTone(base, 0.12, "sine", 0.11, base * 1.45);
-      setTimeout(() => playTone(base * 1.25, 0.16, "triangle", 0.09), 50);
+      const now = performance.now();
+      if (now - lastGateSfxTime < 85) return;
+      lastGateSfxTime = now;
+      const steps = mult >= 50 ? 5 : mult >= 20 ? 4 : 3;
+      const base = mult >= 50 ? 440 : mult >= 20 ? 390 : 340;
+      for (let i = 0; i < steps; i++) {
+        const f = base * Math.pow(1.22, i);
+        playTone(f, 0.095, "sine", 0.1, f * 1.65, i * 0.048);
+      }
     },
     deflect() {
-      playTone(920, 0.11, "square", 0.07, 420);
+      playTone(960, 0.1, "square", 0.065, 420);
+      playNoiseBurst(0.06, 0.05, 2400, "highpass");
+    },
+    // Mountain Drill & Cratering Thuds (thud-thud-thud)
+    drillThud() {
+      const now = performance.now();
+      if (now - lastDrillSfxTime < 75) return;
+      lastDrillSfxTime = now;
+      playTone(115, 0.18, "sine", 0.18, 30);
+      playNoiseBurst(0.18, 0.16, 540, "lowpass", 180);
     },
     boom(big = false) {
-      playNoiseBurst(big ? 0.48 : 0.26, big ? 0.24 : 0.14, big ? 480 : 620);
-      playTone(big ? 95 : 130, big ? 0.35 : 0.2, "sawtooth", big ? 0.14 : 0.09, 34);
+      playNoiseBurst(big ? 0.48 : 0.24, big ? 0.22 : 0.14, big ? 480 : 620, "lowpass", 160);
+      playTone(big ? 92 : 128, big ? 0.34 : 0.19, "sawtooth", big ? 0.14 : 0.085, 32);
+    },
+    // Castle Collapse deep sub-bass + crackling fire rumble
+    collapseBoom() {
+      playTone(76, 0.72, "sine", 0.24, 22);
+      playNoiseBurst(0.85, 0.24, 420, "lowpass", 120);
+      playNoiseBurst(0.65, 0.12, 1900, "bandpass", 650, 0.12);
+    },
+    // Secondary firework pop-boom over burning tank treads
+    fireworkPop() {
+      playTone(640 + Math.random() * 260, 0.07, "sine", 0.09, 1320);
+      playNoiseBurst(0.18, 0.14, 780, "lowpass", 220, 0.045);
+      playTone(118, 0.19, "triangle", 0.13, 38, 0.045);
     },
     knockout() {
       playTone(460, 0.18, "square", 0.06, 150);
@@ -275,35 +384,48 @@
     },
     coin() {
       playTone(987, 0.08, "sine", 0.09);
-      setTimeout(() => playTone(1318, 0.14, "sine", 0.09), 65);
+      playTone(1318, 0.14, "sine", 0.09, null, 0.065);
     },
     win() {
-      [523, 659, 784, 1046].forEach((n, i) => {
-        setTimeout(() => playTone(n, 0.22, "triangle", 0.11), i * 95);
-      });
+      if (!isBgmOff) {
+        playMedievalFanfare(true);
+      } else {
+        [523, 659, 784, 1046].forEach((n, i) => {
+          playTone(n, 0.22, "triangle", 0.11, null, i * 0.095);
+        });
+      }
     },
     lose() {
       [330, 293, 246, 196].forEach((n, i) => {
-        setTimeout(() => playTone(n, 0.24, "sawtooth", 0.08), i * 120);
+        playTone(n, 0.24, "sawtooth", 0.08, null, i * 0.12);
       });
     }
   };
 
-  const BGM_NOTES = [220, 262, 330, 392, 349, 330, 294, 247];
+  // Medieval Brass & Snare Home/Title BGM (paused during active combat so SFX stays crisp)
+  const MEDIEVAL_MOTIF = [293.66, 349.23, 440.0, 392.0, 349.23, 329.63, 293.66, 261.63];
   function startBgmLoop() {
     if (bgmTimer) return;
     bgmTimer = setInterval(() => {
-      if (isMuted || !audioCtx || audioCtx.state !== "running") return;
-      const note = BGM_NOTES[bgmStep % BGM_NOTES.length];
-      playTone(note, 0.24, "triangle", 0.054);
-      if (bgmStep % 4 === 0) playTone(note * 0.5, 0.3, "sine", 0.062);
+      if (isMuted || isBgmOff || !audioCtx || audioCtx.state !== "running") return;
+      if (gameState === "BATTLE") return; // Keep active combat focused on crisp SFX
+      const step = bgmStep % MEDIEVAL_MOTIF.length;
+      const note = MEDIEVAL_MOTIF[step];
+      playBrassNote(note, 0, 0.34, 0.042);
+      if (step % 2 === 0) playSnareHit(0, 0.036, step === 0 || step === 4);
+      if (step === 0 && bgmStep % 16 === 0) playTone(note * 0.5, 0.42, "triangle", 0.05);
       bgmStep++;
-    }, 340);
+    }, 420);
   }
 
   function updateMuteUI() {
     const btn = document.getElementById("mute-btn");
     if (btn) btn.textContent = isMuted ? "🔇" : "🔊";
+    const bgmBtn = document.getElementById("bgm-btn");
+    if (bgmBtn) {
+      bgmBtn.textContent = isBgmOff ? "🔕" : "🎵";
+      bgmBtn.classList.toggle("bgm-off", isBgmOff);
+    }
   }
   updateMuteUI();
 
@@ -318,10 +440,29 @@
     }
   });
 
+  const bgmBtnEl = document.getElementById("bgm-btn");
+  if (bgmBtnEl) {
+    bgmBtnEl.addEventListener("click", () => {
+      isBgmOff = !isBgmOff;
+      localStorage.setItem("bb_bgm_off", isBgmOff ? "1" : "0");
+      updateMuteUI();
+      if (!isMuted) {
+        ensureAudio();
+        startBgmLoop();
+        sfx.click();
+        if (!isBgmOff && gameState !== "BATTLE") playMedievalFanfare(false);
+      }
+      showToast(isBgmOff ? "Music (BGM) muted — Combat SFX active" : "Medieval Fanfare BGM enabled");
+    });
+  }
+
   window.addEventListener("pointerdown", () => {
     if (!isMuted) {
       ensureAudio();
       startBgmLoop();
+      if (!isBgmOff && gameState === "HOME") {
+        playMedievalFanfare(false);
+      }
     }
   }, { once: true });
 
@@ -406,6 +547,44 @@
     { id: "frost", name: "Arctic Frost", icon: "❄️", cost: 520, roof: "#06b6d4", roofDark: "#0e7490", banner: "#67e8f9", trail: "#bae6fd", core: "#ffffff", desc: "Glacier-blue shingles & crystalline ice rockets." }
   ];
 
+  const ROCKET_TIERS = [
+    {
+      id: "lv1", tier: 1, name: "Lv 1 Standard Rocket", icon: "🚀",
+      unlockStage: 1, cost: 0,
+      canDrill: false, bounces: 1, craterScale: 1.0, speedMult: 1.0, dmgMult: 1.0,
+      cluster: false, plasmaSmoke: false,
+      desc: "Stages 1–3: Crisp salvo, bounces off thick mountain stone."
+    },
+    {
+      id: "lv2", tier: 2, name: "Lv 2 Armor Piercer", icon: "🔩",
+      unlockStage: 4, cost: 240,
+      canDrill: false, bounces: 0, craterScale: 1.4, speedMult: 1.05, dmgMult: 1.2,
+      cluster: false, plasmaSmoke: false,
+      desc: "Stage 4+: +40% larger castle wall craters & heavy warhead impact."
+    },
+    {
+      id: "lv3", tier: 3, name: "Lv 3 Mountain Drill Rocket", icon: "⛏️",
+      unlockStage: 8, cost: 420,
+      canDrill: true, drillCharges: 4, bounces: 0, craterScale: 1.35, speedMult: 1.06, dmgMult: 1.35,
+      cluster: false, plasmaSmoke: false,
+      desc: "Stage 8+: Blasts tunnels straight through central canyon cliffs to hit lower x50 gates."
+    },
+    {
+      id: "lv4", tier: 4, name: "Lv 4 Cluster Napalm Rocket", icon: "🔥",
+      unlockStage: 13, cost: 680,
+      canDrill: true, drillCharges: 4, bounces: 0, craterScale: 1.45, speedMult: 1.1, dmgMult: 1.55,
+      cluster: true, plasmaSmoke: false,
+      desc: "Stage 13+: Splits on impact, ignites fortress ruins & ejects enemy gunners."
+    },
+    {
+      id: "lv5", tier: 5, name: "Lv 5 Titan Plasma Swarm", icon: "⚡",
+      unlockStage: 19, cost: 980,
+      canDrill: true, drillCharges: 5, bounces: 0, craterScale: 1.6, speedMult: 1.22, dmgMult: 1.85,
+      cluster: true, plasmaSmoke: true,
+      desc: "Stage 19+: High-velocity plasma rockets with dense grey-white smoke plumes vs 4-tier Bosses."
+    }
+  ];
+
   function loadJsonSet(key, defaultVal) {
     try {
       const arr = JSON.parse(localStorage.getItem(key) || "null");
@@ -417,6 +596,7 @@
   const unlockedForts = loadJsonSet("bb_unlocked_forts", "citadel");
   const unlockedCrews = loadJsonSet("bb_unlocked_crews", "rangers");
   const unlockedThemes = loadJsonSet("bb_unlocked_themes", "emerald");
+  const unlockedRockets = loadJsonSet("bb_unlocked_rockets", "lv1");
 
   let equippedFort = localStorage.getItem("bb_eq_fort") || "citadel";
   if (!unlockedForts.has(equippedFort)) equippedFort = "citadel";
@@ -424,11 +604,22 @@
   if (!unlockedCrews.has(equippedCrew)) equippedCrew = "rangers";
   let equippedTheme = localStorage.getItem("bb_eq_theme") || "emerald";
   if (!unlockedThemes.has(equippedTheme)) equippedTheme = "emerald";
+  let equippedRocket = localStorage.getItem("bb_eq_rocket") || "lv1";
+  if (!unlockedRockets.has(equippedRocket)) equippedRocket = "lv1";
+
+  let trialRocketTier = null; // Temporary per-battle trial rocket via AdsGram
+
+  function getActiveRocketTier() {
+    if (trialRocketTier) return trialRocketTier;
+    return ROCKET_TIERS.find((r) => r.id === equippedRocket) || ROCKET_TIERS[0];
+  }
 
   const MAX_UPGRADE_LV = 15;
+  const MAX_SQUAD_COUNT = 6;
   let armorLv = Math.min(MAX_UPGRADE_LV, Math.max(1, parseInt(localStorage.getItem("bb_armor_lv") || "1", 10) || 1));
   let salvoLv = Math.min(MAX_UPGRADE_LV, Math.max(1, parseInt(localStorage.getItem("bb_salvo_lv") || "1", 10) || 1));
   let powerLv = Math.min(MAX_UPGRADE_LV, Math.max(1, parseInt(localStorage.getItem("bb_power_lv") || "1", 10) || 1));
+  let gunnerSquadCount = Math.min(MAX_SQUAD_COUNT, Math.max(2, parseInt(localStorage.getItem("bb_gunner_squad") || "2", 10) || 2));
 
   // Unlimited stages: no 25-stage cap!
   let maxUnlockedStage = Math.max(1, parseInt(localStorage.getItem("bb_max_stage") || "1", 10) || 1);
@@ -440,6 +631,10 @@
     return 50 * lv;
   }
 
+  function getSquadUpgradeCost(count) {
+    return 140 * (count - 1);
+  }
+
   function renderCoinsAndBadges() {
     document.getElementById("coin-value").textContent = String(totalCoins);
     const upgLabel = document.getElementById("upg-coins-label");
@@ -448,18 +643,19 @@
     const canAfford =
       (armorLv < MAX_UPGRADE_LV && totalCoins >= getUpgradeCost(armorLv)) ||
       (salvoLv < MAX_UPGRADE_LV && totalCoins >= getUpgradeCost(salvoLv)) ||
-      (powerLv < MAX_UPGRADE_LV && totalCoins >= getUpgradeCost(powerLv));
+      (powerLv < MAX_UPGRADE_LV && totalCoins >= getUpgradeCost(powerLv)) ||
+      (gunnerSquadCount < MAX_SQUAD_COUNT && totalCoins >= getSquadUpgradeCost(gunnerSquadCount));
     const dot = document.getElementById("home-upg-dot");
     if (dot) dot.classList.toggle("visible", canAfford);
 
     const fortObj = FORT_STYLES.find((f) => f.id === equippedFort) || FORT_STYLES[0];
     const crewObj = CREW_STYLES.find((c) => c.id === equippedCrew) || CREW_STYLES[0];
-    const themeObj = COLOR_THEMES.find((t) => t.id === equippedTheme) || COLOR_THEMES[0];
+    const rocketObj = getActiveRocketTier();
     const biome = BIOMES[(currentStage - 1) % BIOMES.length];
 
     const loadoutEl = document.getElementById("home-loadout-label");
     if (loadoutEl) {
-      loadoutEl.textContent = `${fortObj.name.split(" ").pop()} · ${crewObj.name} · ${themeObj.name.split(" ")[0]}`;
+      loadoutEl.textContent = `${fortObj.name.split(" ").pop()} · ${crewObj.name} · Lv${rocketObj.tier} (${gunnerSquadCount} Gunners)`;
     }
     const homeStageEl = document.getElementById("home-stage-label");
     if (homeStageEl) homeStageEl.textContent = `Stage ${currentStage} · ${biome.name}`;
@@ -599,6 +795,208 @@
     { x: 1790, s: 1.05 }, { x: 2260, s: 1.05 }
   ];
 
+  // Destructible Twin Central Canyon Cliffs (x: 660..1740, y: 420..1080)
+  const CLIFF_X = 660;
+  const CLIFF_Y = 420;
+  const CLIFF_W = 1080;
+  const CLIFF_H = 660;
+  const CLIFF_CELL = 4;
+  const CLIFF_COLS = Math.ceil(CLIFF_W / CLIFF_CELL);
+  const CLIFF_ROWS = Math.ceil(CLIFF_H / CLIFF_CELL);
+  const cliffCanvas = document.createElement("canvas");
+  cliffCanvas.width = CLIFF_W;
+  cliffCanvas.height = CLIFF_H;
+  const cliffCtx = cliffCanvas.getContext("2d");
+  const cliffMask = new Uint8Array(CLIFF_COLS * CLIFF_ROWS);
+  let cliffFlowers = [];
+
+  function buildDestructibleCliffs() {
+    cliffMask.fill(0);
+    for (let r = 0; r < CLIFF_ROWS; r++) {
+      const wy = CLIFF_Y + r * CLIFF_CELL + CLIFF_CELL * 0.5;
+      for (let c = 0; c < CLIFF_COLS; c++) {
+        const wx = CLIFF_X + c * CLIFF_CELL + CLIFF_CELL * 0.5;
+        if (wy >= terrainHeightAt(wx)) {
+          cliffMask[r * CLIFF_COLS + c] = 1;
+        }
+      }
+    }
+
+    cliffCtx.clearRect(0, 0, CLIFF_W, CLIFF_H);
+    cliffCtx.save();
+    cliffCtx.translate(-CLIFF_X, -CLIFF_Y);
+
+    // Rock body
+    cliffCtx.fillStyle = currentBiome.cliff;
+    cliffCtx.beginPath();
+    cliffCtx.moveTo(CLIFF_X, CLIFF_Y + CLIFF_H);
+    for (let tx = CLIFF_X; tx <= CLIFF_X + CLIFF_W; tx += 12) {
+      cliffCtx.lineTo(tx, terrainHeightAt(tx));
+    }
+    cliffCtx.lineTo(CLIFF_X + CLIFF_W, CLIFF_Y + CLIFF_H);
+    cliffCtx.closePath();
+    cliffCtx.fill();
+
+    // Two-tone cel-shaded strata bands
+    cliffCtx.save();
+    cliffCtx.clip();
+    cliffCtx.fillStyle = currentBiome.cliffShade;
+    cliffCtx.beginPath();
+    cliffCtx.moveTo(CLIFF_X, CLIFF_Y + CLIFF_H);
+    for (let tx = CLIFF_X; tx <= CLIFF_X + CLIFF_W; tx += 24) {
+      cliffCtx.lineTo(tx, terrainHeightAt(tx) + 65 + Math.sin(tx * 0.025) * 14);
+    }
+    cliffCtx.lineTo(CLIFF_X + CLIFF_W, CLIFF_Y + CLIFF_H);
+    cliffCtx.closePath();
+    cliffCtx.fill();
+    cliffCtx.restore();
+
+    // Grass cap + ink outline
+    cliffCtx.strokeStyle = currentBiome.grass;
+    cliffCtx.lineWidth = 14;
+    cliffCtx.lineJoin = "round";
+    cliffCtx.beginPath();
+    for (let tx = CLIFF_X; tx <= CLIFF_X + CLIFF_W; tx += 12) {
+      const ty = terrainHeightAt(tx);
+      if (tx === CLIFF_X) cliffCtx.moveTo(tx, ty);
+      else cliffCtx.lineTo(tx, ty);
+    }
+    cliffCtx.stroke();
+
+    cliffCtx.strokeStyle = INK;
+    cliffCtx.lineWidth = 3.5;
+    cliffCtx.beginPath();
+    for (let tx = CLIFF_X; tx <= CLIFF_X + CLIFF_W; tx += 12) {
+      const ty = terrainHeightAt(tx) - 7;
+      if (tx === CLIFF_X) cliffCtx.moveTo(tx, ty);
+      else cliffCtx.lineTo(tx, ty);
+    }
+    cliffCtx.stroke();
+    cliffCtx.restore();
+
+    // Populate cliff-edge flowers
+    cliffFlowers = [];
+    const flowerColors = ["#f472b6", "#fde047", "#fb7185", "#38bdf8", "#f8fafc"];
+    const chasmL = 1200 - stageLayout.chasmHalfW;
+    const chasmR = 1200 + stageLayout.chasmHalfW;
+    for (let fx = 710; fx <= 1690; fx += 46) {
+      if (fx > chasmL - 12 && fx < chasmR + 12) continue;
+      cliffFlowers.push({
+        x: fx + (Math.random() - 0.5) * 14,
+        y: terrainHeightAt(fx) - 8,
+        color: flowerColors[Math.floor(Math.random() * flowerColors.length)],
+        alive: true
+      });
+    }
+  }
+
+  function isCliffSolidAt(wx, wy) {
+    if (wx < CLIFF_X || wx >= CLIFF_X + CLIFF_W) {
+      return wy >= terrainHeightAt(wx);
+    }
+    if (wy < CLIFF_Y) return false;
+    if (wy >= CLIFF_Y + CLIFF_H) return true;
+    const c = Math.floor((wx - CLIFF_X) / CLIFF_CELL);
+    const r = Math.floor((wy - CLIFF_Y) / CLIFF_CELL);
+    if (c < 0 || c >= CLIFF_COLS || r < 0 || r >= CLIFF_ROWS) return false;
+    return cliffMask[r * CLIFF_COLS + c] === 1;
+  }
+
+  function carveCliffCrater(wx, wy, radius = 36) {
+    const lx = wx - CLIFF_X;
+    const ly = wy - CLIFF_Y;
+    if (lx < -radius || lx > CLIFF_W + radius || ly < -radius || ly > CLIFF_H + radius) return;
+
+    const pts = [];
+    const spikes = 14;
+    for (let i = 0; i < spikes; i++) {
+      const ang = (i / spikes) * Math.PI * 2;
+      const r = radius * (0.7 + Math.random() * 0.52);
+      pts.push({ x: lx + Math.cos(ang) * r, y: ly + Math.sin(ang) * r });
+    }
+
+    cliffCtx.save();
+    cliffCtx.globalCompositeOperation = "destination-out";
+    cliffCtx.beginPath();
+    pts.forEach((p, idx) => (idx === 0 ? cliffCtx.moveTo(p.x, p.y) : cliffCtx.lineTo(p.x, p.y)));
+    cliffCtx.closePath();
+    cliffCtx.fill();
+    cliffCtx.restore();
+
+    cliffCtx.save();
+    cliffCtx.globalCompositeOperation = "source-atop";
+    cliffCtx.strokeStyle = INK;
+    cliffCtx.lineWidth = 9;
+    cliffCtx.beginPath();
+    pts.forEach((p, idx) => (idx === 0 ? cliffCtx.moveTo(p.x, p.y) : cliffCtx.lineTo(p.x, p.y)));
+    cliffCtx.closePath();
+    cliffCtx.stroke();
+
+    cliffCtx.strokeStyle = "#ea580c";
+    cliffCtx.lineWidth = 2.5;
+    cliffCtx.stroke();
+    cliffCtx.restore();
+
+    // Clear collision mask cells inside crater
+    const minC = Math.max(0, Math.floor((lx - radius * 1.25) / CLIFF_CELL));
+    const maxC = Math.min(CLIFF_COLS - 1, Math.ceil((lx + radius * 1.25) / CLIFF_CELL));
+    const minR = Math.max(0, Math.floor((ly - radius * 1.25) / CLIFF_CELL));
+    const maxR = Math.min(CLIFF_ROWS - 1, Math.ceil((ly + radius * 1.25) / CLIFF_CELL));
+    const rSq = radius * radius * 1.05;
+    for (let r = minR; r <= maxR; r++) {
+      const cy = r * CLIFF_CELL + CLIFF_CELL * 0.5;
+      const dy = cy - ly;
+      for (let c = minC; c <= maxC; c++) {
+        const cx = c * CLIFF_CELL + CLIFF_CELL * 0.5;
+        const dx = cx - lx;
+        if (dx * dx + dy * dy <= rSq) {
+          cliffMask[r * CLIFF_COLS + c] = 0;
+        }
+      }
+    }
+
+    // Scatter cliff-edge flowers & rock debris particles
+    cliffFlowers.forEach((fl) => {
+      if (!fl.alive) return;
+      if (Math.hypot(fl.x - wx, fl.y - wy) < radius * 1.5) {
+        fl.alive = false;
+        for (let k = 0; k < 5; k++) {
+          const ang = -Math.PI * 0.15 - Math.random() * Math.PI * 0.7;
+          const spd = 80 + Math.random() * 140;
+          particles.push({
+            x: fl.x,
+            y: fl.y,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            size: 4 + Math.random() * 3,
+            life: 0.7 + Math.random() * 0.4,
+            maxLife: 1.1,
+            color: fl.color,
+            gravity: 260
+          });
+        }
+      }
+    });
+
+    for (let i = 0; i < 12; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 70 + Math.random() * 190;
+      particles.push({
+        x: wx,
+        y: wy,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 60,
+        size: 4 + Math.random() * 6,
+        life: 0.45 + Math.random() * 0.4,
+        maxLife: 0.85,
+        color: i % 3 === 0 ? currentBiome.cliffShade : i % 2 === 0 ? currentBiome.cliff : "#fb923c",
+        gravity: 340
+      });
+    }
+
+    sfx.drillThud();
+  }
+
   // =========================================================================
   // 5. 2D CARTOON TANK-TREAD CASTLES & JAGGED CRATER DESTRUCTION
   // =========================================================================
@@ -606,7 +1004,7 @@
     return COLOR_THEMES.find((t) => t.id === themeId) || COLOR_THEMES[0];
   }
 
-  function createCastle(isPlayer, fortStyle, crewStyle, themeId, maxHp, turretCount = 2) {
+  function createCastle(isPlayer, fortStyle, crewStyle, themeId, maxHp, turretCount = 2, gunnerCount = 5) {
     const offCanvas = document.createElement("canvas");
     offCanvas.width = 340;
     offCanvas.height = 350;
@@ -618,6 +1016,7 @@
       crewStyle,
       themeId,
       turretCount,
+      gunnerCount,
       baseX: isPlayer ? PLAYER_START_X : ENEMY_CASTLE_X,
       x: isPlayer ? PLAYER_START_X : ENEMY_CASTLE_X,
       y: CASTLE_GROUND_Y,
@@ -631,29 +1030,29 @@
       collapseTimer: 0,
       tilt: 0,
       sinkY: 0,
+      burning: 0,
       offCanvas,
       offCtx,
       gunners: []
     };
 
     buildCastleHull(castle);
-    populateGunners(castle);
+    populateGunners(castle, gunnerCount);
     return castle;
   }
 
-  function populateGunners(castle) {
+  function populateGunners(castle, count = castle.gunnerCount || 5) {
     const dir = castle.isPlayer ? 1 : -1;
     const slots = [
       { ox: -54 * dir, oy: -148, alive: true },
-      { ox: 0, oy: -162, alive: true },
       { ox: 54 * dir, oy: -148, alive: true },
+      { ox: 0, oy: -162, alive: true },
       { ox: -28 * dir, oy: -98, alive: true },
-      { ox: 32 * dir, oy: -98, alive: true }
+      { ox: 32 * dir, oy: -98, alive: true },
+      { ox: -86 * dir, oy: -120, alive: true }
     ];
-    if (castle.turretCount >= 4) {
-      slots.push({ ox: -86 * dir, oy: -120, alive: true });
-    }
-    castle.gunners = slots;
+    const desired = Math.min(slots.length, Math.max(2, count));
+    castle.gunners = slots.slice(0, desired);
   }
 
   function drawCartoonRoof(c, cx, topY, halfW, height, colorMain, colorDark) {
@@ -792,6 +1191,14 @@
       drawCartoonRoof(c, cx - 109, baseY - 174, 24, 40, pal.roof, pal.roofDark);
     }
 
+    // 4-tier asymmetric Boss Fortress upper spire & bastion wing (turretCount >= 4)
+    if (castle.turretCount >= 4) {
+      drawCartoonStone(c, cx + 92, baseY - 190, 38, 190, wallLight, wallDark);
+      drawCartoonRoof(c, cx + 111, baseY - 242, 28, 52, pal.roof, pal.roofDark);
+      drawCartoonStone(c, cx - 32, baseY - 242, 64, 46, wallLight, wallDark);
+      drawCartoonRoof(c, cx, baseY - 294, 36, 52, pal.roof, pal.roofDark);
+    }
+
     if (castle.fortStyle === "dreadnought") {
       c.fillStyle = pal.roofDark;
       c.strokeStyle = INK;
@@ -858,7 +1265,7 @@
     c.stroke();
   }
 
-  function carveJaggedCrater(castle, worldX, worldY, radius = 34) {
+  function carveJaggedCrater(castle, worldX, worldY, radius = 34, knockoutMult = 1.45) {
     const c = castle.offCtx;
     const cw = castle.offCanvas.width;
     const ch = castle.offCanvas.height;
@@ -901,7 +1308,7 @@
       if (!g.alive) return;
       const gx = castle.x + g.ox;
       const gy = castle.y + g.oy;
-      if (Math.hypot(gx - worldX, gy - worldY) < radius * 1.45) {
+      if (Math.hypot(gx - worldX, gy - worldY) < radius * knockoutMult) {
         g.alive = false;
         sfx.knockout();
         spawnRagdollGunner(gx, gy, castle.crewStyle, castle.isPlayer ? -1 : 1);
@@ -1120,8 +1527,9 @@
     floatTexts.push({ x, y, text, color, life: 1.15, maxLife: 1.15 });
   }
 
-  function spawnRocket(x, y, vx, vy, isPlayer, themeId, damage, fromGate = false) {
+  function spawnRocket(x, y, vx, vy, isPlayer, themeId, damage, fromGate = false, opts = {}) {
     const pal = getThemePalette(themeId);
+    const tier = opts.tier || (isPlayer ? getActiveRocketTier() : ROCKET_TIERS[0]);
     rockets.push({
       x,
       y,
@@ -1134,6 +1542,15 @@
       damage,
       passedGates: new Set(),
       fromGate,
+      tierNum: tier.tier || 1,
+      canDrill: opts.canDrill !== undefined ? opts.canDrill : Boolean(isPlayer && tier.canDrill),
+      drillCharges: opts.drillCharges !== undefined ? opts.drillCharges : (tier.drillCharges || 0),
+      drillCooldown: 0,
+      bouncesLeft: opts.bouncesLeft !== undefined ? opts.bouncesLeft : (isPlayer ? (tier.bounces || 0) : 0),
+      craterScale: opts.craterScale || tier.craterScale || 1.0,
+      cluster: opts.cluster !== undefined ? opts.cluster : Boolean(isPlayer && tier.cluster && !opts.isClusterChild),
+      plasmaSmoke: opts.plasmaSmoke !== undefined ? opts.plasmaSmoke : Boolean(isPlayer && tier.plasmaSmoke),
+      isClusterChild: Boolean(opts.isClusterChild),
       trail: [],
       age: 0
     });
@@ -1141,10 +1558,13 @@
 
   // Exact physics prediction matching FIXED_DT = 1/60 rocket integration
   function predictTrajectory(ox, oy, vx0, vy0) {
+    const tier = getActiveRocketTier();
     let px = ox;
     let py = oy;
-    let vx = vx0;
-    let vy = vy0;
+    let vx = vx0 * (tier.speedMult || 1);
+    let vy = vy0 * (tier.speedMult || 1);
+    let drillCharges = tier.canDrill ? (tier.drillCharges || 4) : 0;
+    let drillDist = 0;
     const points = [];
     let impact = null;
 
@@ -1178,10 +1598,23 @@
         break;
       }
 
-      // Check Terrain collision
-      if (py >= terrainHeightAt(px)) {
-        impact = { x: px, y: terrainHeightAt(px), kind: "ground" };
-        break;
+      // Check Destructible Cliff / Terrain collision
+      if (isCliffSolidAt(px, py)) {
+        const inCentralCliff = px >= CLIFF_X && px <= CLIFF_X + CLIFF_W;
+        if (inCentralCliff && tier.canDrill && drillCharges > 0) {
+          if (drillDist <= 0) {
+            drillCharges--;
+            drillDist = 34;
+            vx *= 0.94;
+          } else {
+            drillDist -= Math.hypot(vx, vy) * FIXED_DT;
+          }
+        } else {
+          impact = { x: px, y: py, kind: "ground" };
+          break;
+        }
+      } else {
+        drillDist = 0;
       }
 
       if (px > WORLD_W + 100 || py > WORLD_H + 100) break;
@@ -1262,16 +1695,49 @@
     return list;
   }
 
+  let trialUsedThisBattle = false;
+  let repairUsedThisBattle = false;
+  let pendingSalvoQueue = [];
+  let pendingSalvoTimer = 0;
+  let collapseFireworks = [];
+
   function getPlayerMaxHp() {
     return 460 + (armorLv - 1) * 110;
   }
 
   function getPlayerSalvoCount() {
-    return 2 + Math.floor((salvoLv + 1) / 2);
+    return Math.max(gunnerSquadCount, 2 + Math.floor((salvoLv + 1) / 2));
   }
 
   function getPlayerRocketDamage() {
-    return 18 + (powerLv - 1) * 6;
+    const tier = getActiveRocketTier();
+    return Math.round((18 + (powerLv - 1) * 6) * (tier.dmgMult || 1));
+  }
+
+  function updateBattleAdButtons() {
+    const container = document.getElementById("battle-ad-actions");
+    const trialBtn = document.getElementById("trial-rocket-ad-btn");
+    const repairBtn = document.getElementById("repair-ad-btn");
+    if (!container || !trialBtn || !repairBtn) return;
+
+    if (gameState !== "BATTLE") {
+      container.classList.add("hidden");
+      trialBtn.classList.add("hidden");
+      repairBtn.classList.add("hidden");
+      return;
+    }
+
+    const cfg = getStageConfig(currentStage);
+    const activeTier = getActiveRocketTier();
+    const showTrial = (currentStage >= 8 || cfg.isBoss) && !activeTier.canDrill && !trialUsedThisBattle;
+    const hpRatio = playerCastle ? playerCastle.hp / playerCastle.maxHp : 1;
+    const showRepair = Boolean(
+      playerCastle && !playerCastle.collapsing && playerCastle.hp > 0 && hpRatio < 0.35 && !repairUsedThisBattle
+    );
+
+    trialBtn.classList.toggle("hidden", !showTrial);
+    repairBtn.classList.toggle("hidden", !showRepair);
+    container.classList.toggle("hidden", !showTrial && !showRepair);
   }
 
   function updateBattleHud() {
@@ -1282,7 +1748,8 @@
     document.getElementById("enemy-hp-text").textContent = `${Math.max(0, Math.ceil(enemyCastle.hp))} / ${enemyCastle.maxHp}`;
     document.getElementById("player-hp-fill").style.width = `${pPct}%`;
     document.getElementById("enemy-hp-fill").style.width = `${ePct}%`;
-    document.getElementById("salvo-pill").textContent = `🚀 x${getPlayerSalvoCount()}`;
+    const tier = getActiveRocketTier();
+    document.getElementById("salvo-pill").textContent = `${tier.icon} x${getPlayerSalvoCount()} · Lv${tier.tier}`;
 
     const turnPill = document.getElementById("turn-pill");
     turnPill.classList.remove("enemy-turn", "flight-turn");
@@ -1297,6 +1764,8 @@
     } else {
       turnPill.textContent = "SIEGE COMPLETE";
     }
+
+    updateBattleAdButtons();
   }
 
   function initMatch(stageNum, isHomePreview = false) {
@@ -1307,6 +1776,7 @@
       rightCliffBoost: cfg.rightCliffBoost,
       chasmHalfW: cfg.chasmHalfW
     };
+    buildDestructibleCliffs();
 
     GATES.forEach((g, idx) => {
       g.oscSpeed = cfg.gateOscSpeed * (idx % 2 === 0 ? 1 : -1.15);
@@ -1318,11 +1788,18 @@
     particles = [];
     ragdolls = [];
     floatTexts = [];
+    pendingSalvoQueue = [];
+    pendingSalvoTimer = 0;
+    collapseFireworks = [];
     isDragging = false;
     deflectors = isHomePreview ? [] : buildStageDeflectors(cfg);
 
-    playerCastle = createCastle(true, equippedFort, equippedCrew, equippedTheme, getPlayerMaxHp(), 2);
-    enemyCastle = createCastle(false, cfg.fort, cfg.crew, cfg.theme, cfg.enemyHp, cfg.turretCount);
+    if (isHomePreview) {
+      trialRocketTier = null;
+    }
+
+    playerCastle = createCastle(true, equippedFort, equippedCrew, equippedTheme, getPlayerMaxHp(), 2, gunnerSquadCount);
+    enemyCastle = createCastle(false, cfg.fort, cfg.crew, cfg.theme, cfg.enemyHp, cfg.turretCount, cfg.turretCount >= 4 ? 6 : 5);
 
     document.getElementById("enemy-name-label").textContent = cfg.isBoss
       ? `BOSS BASTION (STG ${stageNum})`
@@ -1348,6 +1825,9 @@
   function startBattle(stageNum = currentStage) {
     currentStage = stageNum;
     localStorage.setItem("bb_cur_stage", String(currentStage));
+    trialRocketTier = null;
+    trialUsedThisBattle = false;
+    repairUsedThisBattle = false;
     gameState = "BATTLE";
     document.getElementById("home-screen").classList.add("hidden");
     document.getElementById("result-overlay").classList.add("hidden");
@@ -1361,10 +1841,12 @@
 
   function returnHome() {
     gameState = "HOME";
+    trialRocketTier = null;
     driveLeftHeld = false;
     driveRightHeld = false;
     document.getElementById("battle-hud").classList.add("hidden");
     document.getElementById("drive-controls").classList.add("hidden");
+    document.getElementById("battle-ad-actions").classList.add("hidden");
     document.getElementById("home-btn").classList.add("hidden");
     document.getElementById("result-overlay").classList.add("hidden");
     document.getElementById("home-screen").classList.remove("hidden");
@@ -1461,29 +1943,32 @@
 
   function firePlayerSalvo() {
     if (!playerCastle) return;
+    const tier = getActiveRocketTier();
     const count = getPlayerSalvoCount();
     const dmg = getPlayerRocketDamage();
-    const originX = playerCastle.x + 56;
-    const originY = playerCastle.y - 135;
+    const aliveGunners = playerCastle.gunners.filter((g) => g.alive);
+    const shooters = aliveGunners.length > 0 ? aliveGunners : [{ ox: 46, oy: -135 }];
+    const spd = Math.hypot(aimVx, aimVy) * (tier.speedMult || 1);
+    const baseAng = Math.atan2(aimVy, aimVx);
 
+    pendingSalvoQueue = [];
     for (let i = 0; i < count; i++) {
-      const spread = (i - (count - 1) / 2) * 0.04;
-      const spd = Math.hypot(aimVx, aimVy);
-      const ang = Math.atan2(aimVy, aimVx) + spread;
-      spawnRocket(
-        originX,
-        originY,
-        Math.cos(ang) * spd,
-        Math.sin(ang) * spd,
-        true,
-        equippedTheme,
+      const gunner = shooters[i % shooters.length];
+      const spread = (i - (count - 1) / 2) * 0.036;
+      const ang = baseAng + spread;
+      pendingSalvoQueue.push({
+        ox: playerCastle.x + gunner.ox + 16,
+        oy: playerCastle.y + gunner.oy,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
         dmg,
-        false
-      );
+        tier,
+        idx: i
+      });
     }
+    pendingSalvoTimer = 0; // Fire first shot immediately
 
     playerCastle.recoil = -10;
-    sfx.launch();
     triggerHaptic("medium");
     battlePhase = "flight";
     phaseTimer = 0;
@@ -1509,22 +1994,38 @@
     const shooters = aliveGunners.length > 0 ? aliveGunners : [{ ox: -30, oy: -130 }];
     const targetX = playerCastle ? playerCastle.x : PLAYER_START_X;
 
+    // Higher stages route enemy counter-volleys through x10 / x20 gates
+    const gateChoices = currentStage >= 10 ? [GATES[0], GATES[1]] : currentStage >= 5 ? [GATES[1]] : [];
+
     for (let i = 0; i < cfg.burstCount; i++) {
       const g = shooters[i % shooters.length];
       const ox = enemyCastle.x + g.ox - 16;
       const oy = enemyCastle.y + g.oy;
-      const targetGate = GATES[i % GATES.length];
-      const dx = targetX - ox;
-      const arcTime = 2.0 + (Math.random() - 0.5) * 0.28;
-      const vx = dx / arcTime + (Math.random() - 0.5) * 35;
-      const vy = (CASTLE_GROUND_Y - 110 - oy - 0.5 * GRAVITY * arcTime * arcTime) / arcTime;
+      const useGate = gateChoices.length > 0 && i < (currentStage >= 12 ? 2 : 1);
+      const targetGate = useGate ? gateChoices[i % gateChoices.length] : GATES[i % GATES.length];
 
-      const gateAdjust = (targetGate.y - 470) * 0.08;
-      spawnRocket(ox, oy, vx, vy + gateAdjust, false, enemyCastle.themeId, cfg.enemyDmg, false);
+      let vx;
+      let vy;
+      if (useGate) {
+        // Aim directly through the chosen multiplier gate toward the player bastion
+        const tGate = 0.92;
+        vx = (targetGate.x - ox) / tGate;
+        vy = (targetGate.y - oy - 0.5 * GRAVITY * tGate * tGate) / tGate;
+      } else {
+        const dx = targetX - ox;
+        const arcTime = 2.0 + (Math.random() - 0.5) * 0.28;
+        vx = dx / arcTime + (Math.random() - 0.5) * 35;
+        vy = (CASTLE_GROUND_Y - 110 - oy - 0.5 * GRAVITY * arcTime * arcTime) / arcTime;
+        vy += (targetGate.y - 470) * 0.08;
+      }
+
+      spawnRocket(ox, oy, vx, vy, false, enemyCastle.themeId, cfg.enemyDmg, false, {
+        canEnemyGate: useGate
+      });
     }
 
     enemyCastle.recoil = 10;
-    sfx.launch();
+    sfx.whoosh(0);
   }
 
   // =========================================================================
@@ -1538,6 +2039,7 @@
     driveLeftHeld = false;
     driveRightHeld = false;
     document.getElementById("drive-controls").classList.add("hidden");
+    document.getElementById("battle-ad-actions").classList.add("hidden");
 
     const overlay = document.getElementById("result-overlay");
     const badge = document.getElementById("result-badge");
@@ -1648,6 +2150,23 @@
     castle.hitFlash = Math.max(0, castle.hitFlash - dt * 4);
     castle.y = terrainHeightAt(castle.x);
 
+    if (castle.burning > 0 && !castle.collapsing) {
+      castle.burning = Math.max(0, castle.burning - dt);
+      if (Math.random() < 0.35) {
+        particles.push({
+          x: castle.x + (Math.random() - 0.5) * 140,
+          y: castle.y - 30 - Math.random() * 140,
+          vx: (Math.random() - 0.5) * 30,
+          vy: -55 - Math.random() * 65,
+          size: 5 + Math.random() * 6,
+          life: 0.45 + Math.random() * 0.35,
+          maxLife: 0.8,
+          color: Math.random() < 0.5 ? "#f97316" : "#fde047",
+          gravity: -40
+        });
+      }
+    }
+
     if (castle.collapsing) {
       castle.collapseTimer += dt;
       castle.tilt += (castle.isPlayer ? -0.22 : 0.22) * dt;
@@ -1666,11 +2185,13 @@
 
   function stepRocketsFixed(stepDt) {
     const MAX_PLAYER_ROCKETS = 100;
+    const MAX_ENEMY_ROCKETS = 40;
     const nextRockets = [];
 
     for (let i = 0; i < rockets.length; i++) {
       const r = rockets[i];
       r.age += stepDt;
+      if (r.drillCooldown > 0) r.drillCooldown -= stepDt;
       const prevX = r.x;
       r.vy += GRAVITY * stepDt;
       r.x += r.vx * stepDt;
@@ -1678,6 +2199,21 @@
 
       r.trail.push({ x: r.x, y: r.y });
       if (r.trail.length > 10) r.trail.shift();
+
+      // Lv 5 Titan Plasma Swarm volumetric grey-white smoke plumes
+      if (r.plasmaSmoke && Math.random() < 0.65) {
+        particles.push({
+          x: r.x + (Math.random() - 0.5) * 8,
+          y: r.y + (Math.random() - 0.5) * 8,
+          vx: -r.vx * 0.06 + (Math.random() - 0.5) * 24,
+          vy: -20 - Math.random() * 35,
+          size: 7 + Math.random() * 7,
+          life: 0.55 + Math.random() * 0.35,
+          maxLife: 0.9,
+          color: Math.random() < 0.5 ? "#e2e8f0" : "#94a3b8",
+          gravity: -25
+        });
+      }
 
       // Sliding steel deflector shields
       let deflected = false;
@@ -1693,7 +2229,7 @@
       }
       if (deflected) continue;
 
-      // Multiplier gates
+      // Multiplier gates (Player + Higher-Stage Enemy Counter-Volleys)
       if (r.isPlayer && !r.fromGate) {
         for (const g of GATES) {
           if (!r.passedGates.has(g.id)) {
@@ -1722,9 +2258,43 @@
                     true,
                     r.themeId,
                     r.damage * dmgScale,
-                    true
+                    true,
+                    {
+                      tier: { tier: r.tierNum, canDrill: r.canDrill, drillCharges: r.drillCharges, bounces: 0, craterScale: r.craterScale, cluster: r.cluster, plasmaSmoke: r.plasmaSmoke },
+                      isClusterChild: true
+                    }
                   );
                 }
+              }
+            }
+          }
+        }
+      } else if (!r.isPlayer && !r.fromGate && currentStage >= 5) {
+        for (const g of GATES) {
+          if (g.mult > 20) continue; // Enemy volleys route through x10 / x20 gates
+          if (!r.passedGates.has(g.id)) {
+            const crossed = (prevX >= g.x && r.x <= g.x) || Math.abs(r.x - g.x) < 18;
+            if (crossed && Math.abs(r.y - g.y) <= g.h * 0.55) {
+              r.passedGates.add(g.id);
+              sfx.gate(g.mult);
+              spawnFloatText(g.x, g.y - g.h * 0.5, `ENEMY ${g.label}!`, "#fb7185");
+
+              const enemyCount = rockets.filter((rk) => !rk.isPlayer).length + nextRockets.filter((rk) => !rk.isPlayer).length;
+              const room = Math.max(0, MAX_ENEMY_ROCKETS - enemyCount);
+              const spawnCount = Math.min(g.mult - 1, Math.min(8, room));
+              const dmgScale = 0.25;
+              r.damage *= 0.45;
+              for (let k = 0; k < spawnCount; k++) {
+                spawnRocket(
+                  r.x + (Math.random() - 0.5) * 12,
+                  r.y + (Math.random() - 0.5) * 24,
+                  r.vx + (Math.random() - 0.5) * 55,
+                  r.vy + (Math.random() - 0.5) * 95,
+                  false,
+                  r.themeId,
+                  Math.max(4, r.damage * dmgScale),
+                  true
+                );
               }
             }
           }
@@ -1744,27 +2314,73 @@
         hit = true;
         target.hp = Math.max(0, target.hp - r.damage);
         target.hitFlash = 1;
-        carveJaggedCrater(target, r.x, r.y, 28 + Math.random() * 14);
-        spawnExplosion(r.x, r.y, r.trailColor, 14, false);
+        const craterRadius = (28 + Math.random() * 14) * (r.craterScale || 1);
+        carveJaggedCrater(target, r.x, r.y, craterRadius, r.cluster ? 2.1 : 1.45);
+        spawnExplosion(r.x, r.y, r.trailColor, r.plasmaSmoke ? 22 : 14, r.craterScale > 1.3);
         camShake = Math.min(14, camShake + 4.5);
         sfx.boom(false);
+
+        // Lv 4+ Cluster Napalm split & ignite fortress ruins
+        if (r.cluster && !r.isClusterChild) {
+          target.burning = Math.max(target.burning, 4.0);
+          for (let b = 0; b < 3; b++) {
+            const bAng = -Math.PI * 0.75 + b * 0.45 + (Math.random() - 0.5) * 0.2;
+            const bSpd = 180 + Math.random() * 110;
+            spawnRocket(
+              r.x,
+              r.y - 10,
+              Math.cos(bAng) * bSpd,
+              Math.sin(bAng) * bSpd,
+              true,
+              "crimson",
+              r.damage * 0.35,
+              true,
+              { isClusterChild: true, cluster: false, canDrill: false, craterScale: 0.9 }
+            );
+          }
+        }
 
         if (gameState === "BATTLE") {
           updateBattleHud();
           if (target.hp <= 0 && !target.collapsing) {
             target.collapsing = true;
             target.collapseTimer = 0;
-            camShake = 18;
-            sfx.boom(true);
+            camShake = 20;
+            sfx.collapseBoom();
+            collapseFireworks = [0.22, 0.48, 0.76, 1.04, 1.32];
             battlePhase = "collapse";
             phaseTimer = 0;
           }
         }
       }
 
-      if (!hit && r.y >= terrainHeightAt(r.x)) {
-        hit = true;
-        spawnExplosion(r.x, r.y, currentBiome.grass, 8, false);
+      // Destructible Mountain Cliff / Terrain Hit
+      if (!hit && isCliffSolidAt(r.x, r.y)) {
+        const inCentralCliff = r.x >= CLIFF_X && r.x <= CLIFF_X + CLIFF_W;
+        if (inCentralCliff && r.isPlayer && r.canDrill && r.drillCharges > 0) {
+          if (r.drillCooldown <= 0) {
+            carveCliffCrater(r.x, r.y, 34 * (r.craterScale || 1));
+            r.drillCharges--;
+            r.drillCooldown = 0.045;
+            r.vx *= 0.94;
+            camShake = Math.min(10, camShake + 2.5);
+          }
+        } else if (inCentralCliff && r.isPlayer && r.bouncesLeft > 0) {
+          // Lv 1 Standard Rocket bounces off thick mountain stone
+          r.bouncesLeft--;
+          r.vy = -Math.abs(r.vy) * 0.58 - 90;
+          r.vx *= 0.76;
+          r.y -= 8;
+          spawnExplosion(r.x, r.y, "#fde047", 6, false);
+          sfx.deflect();
+        } else {
+          hit = true;
+          if (inCentralCliff && r.isPlayer && r.canDrill) {
+            carveCliffCrater(r.x, r.y, 30);
+          } else {
+            spawnExplosion(r.x, r.y, currentBiome.grass, 8, false);
+          }
+        }
       }
 
       if (!hit && r.x > -150 && r.x < WORLD_W + 150 && r.y < WORLD_H + 150) {
@@ -1826,6 +2442,19 @@
       }
     }
 
+    // Staggered Gunner Salvo Queue (fsst-fsst-fsst)
+    if (pendingSalvoQueue.length > 0) {
+      pendingSalvoTimer -= dt;
+      while (pendingSalvoQueue.length > 0 && pendingSalvoTimer <= 0) {
+        const shot = pendingSalvoQueue.shift();
+        spawnRocket(shot.ox, shot.oy, shot.vx, shot.vy, true, equippedTheme, shot.dmg, false, {
+          tier: shot.tier
+        });
+        sfx.whoosh(shot.idx);
+        pendingSalvoTimer += 0.058;
+      }
+    }
+
     // Fixed-timestep rocket simulation for exact trajectory preview parity
     physicsAccum += dt;
     while (physicsAccum >= FIXED_DT) {
@@ -1879,15 +2508,17 @@
           camTargetZoom = 1.25;
         }
       } else if (battlePhase === "flight") {
-        if (anyPlayerRocket && leadPlayerRocket) {
-          if (leadPlayerRocket.x > 1620) {
-            camTargetX = ENEMY_CASTLE_X - 110;
-            camTargetY = CASTLE_GROUND_Y - 125;
-            camTargetZoom = 1.2;
-          } else {
-            camTargetX = Math.max(700, Math.min(1700, leadPlayerRocket.x + 120));
-            camTargetY = 500;
-            camTargetZoom = 0.82;
+        if ((anyPlayerRocket && leadPlayerRocket) || pendingSalvoQueue.length > 0) {
+          if (leadPlayerRocket) {
+            if (leadPlayerRocket.x > 1620) {
+              camTargetX = ENEMY_CASTLE_X - 110;
+              camTargetY = CASTLE_GROUND_Y - 125;
+              camTargetZoom = 1.2;
+            } else {
+              camTargetX = Math.max(700, Math.min(1700, leadPlayerRocket.x + 120));
+              camTargetY = 500;
+              camTargetZoom = 0.82;
+            }
           }
         } else {
           battlePhase = "impact_wait";
@@ -1928,6 +2559,16 @@
         camTargetY = fallen.y - 110;
         camTargetZoom = 1.25;
         phaseTimer += dt;
+        // 4-6 staggered secondary firework-style pop-boom explosions over burning tank treads
+        while (collapseFireworks.length > 0 && phaseTimer >= collapseFireworks[0]) {
+          collapseFireworks.shift();
+          const fx = fallen.x + (Math.random() - 0.5) * 180;
+          const fy = fallen.y - 18 - Math.random() * 42;
+          const fwColor = ["#fde047", "#38bdf8", "#fb7185", "#4ade80", "#f97316"][Math.floor(Math.random() * 5)];
+          spawnExplosion(fx, fy, fwColor, 20, true);
+          sfx.fireworkPop();
+          camShake = Math.min(16, camShake + 5);
+        }
         if (phaseTimer >= 1.85) {
           triggerBattleResult(enemyCastle.collapsing);
         }
@@ -2037,38 +2678,77 @@
     ctx.fill();
     ctx.stroke();
 
-    // Foreground Twin Cliffs & Chasm
+    // Foreground Left & Right Castle Platforms (solid outer ground)
     ctx.fillStyle = currentBiome.cliff;
     ctx.beginPath();
     ctx.moveTo(-400, WORLD_H + 300);
-    for (let tx = -400; tx <= WORLD_W + 400; tx += 24) {
+    for (let tx = -400; tx <= CLIFF_X; tx += 24) {
+      ctx.lineTo(tx, terrainHeightAt(tx));
+    }
+    ctx.lineTo(CLIFF_X, WORLD_H + 300);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(CLIFF_X + CLIFF_W, WORLD_H + 300);
+    for (let tx = CLIFF_X + CLIFF_W; tx <= WORLD_W + 400; tx += 24) {
       ctx.lineTo(tx, terrainHeightAt(tx));
     }
     ctx.lineTo(WORLD_W + 400, WORLD_H + 300);
     ctx.closePath();
     ctx.fill();
 
-    // Thick Cartoon Grass Cap + Dark Ink Outline
-    ctx.strokeStyle = currentBiome.grass;
-    ctx.lineWidth = 14;
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    for (let tx = -200; tx <= WORLD_W + 200; tx += 24) {
-      const ty = terrainHeightAt(tx);
-      if (tx === -200) ctx.moveTo(tx, ty);
-      else ctx.lineTo(tx, ty);
-    }
-    ctx.stroke();
+    // Thick Cartoon Grass Cap + Dark Ink Outline on outer platforms
+    [
+      { start: -200, end: CLIFF_X },
+      { start: CLIFF_X + CLIFF_W, end: WORLD_W + 200 }
+    ].forEach((seg) => {
+      ctx.strokeStyle = currentBiome.grass;
+      ctx.lineWidth = 14;
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      for (let tx = seg.start; tx <= seg.end; tx += 24) {
+        const ty = terrainHeightAt(tx);
+        if (tx === seg.start) ctx.moveTo(tx, ty);
+        else ctx.lineTo(tx, ty);
+      }
+      ctx.stroke();
 
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    for (let tx = -200; tx <= WORLD_W + 200; tx += 24) {
-      const ty = terrainHeightAt(tx) - 7;
-      if (tx === -200) ctx.moveTo(tx, ty);
-      else ctx.lineTo(tx, ty);
-    }
-    ctx.stroke();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      for (let tx = seg.start; tx <= seg.end; tx += 24) {
+        const ty = terrainHeightAt(tx) - 7;
+        if (tx === seg.start) ctx.moveTo(tx, ty);
+        else ctx.lineTo(tx, ty);
+      }
+      ctx.stroke();
+    });
+
+    // Destructible Twin Central Canyon Cliffs (with carved tunnels/craters)
+    ctx.drawImage(cliffCanvas, CLIFF_X, CLIFF_Y);
+
+    // Cliff-Edge Cartoon Flowers
+    cliffFlowers.forEach((fl) => {
+      if (!fl.alive) return;
+      ctx.save();
+      ctx.translate(fl.x, fl.y);
+      ctx.strokeStyle = "#15803d";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(0, 4);
+      ctx.lineTo(0, -6);
+      ctx.stroke();
+
+      ctx.fillStyle = fl.color;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(0, -8, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    });
 
     // Cartoon Trees with Two-Tone Cel Shading & Ink Outlines
     TREES.forEach((tr) => {
@@ -2313,6 +2993,12 @@
       equippedId = equippedCrew;
       storageUnlockKey = "bb_unlocked_crews";
       storageEquipKey = "bb_eq_crew";
+    } else if (activeCustTab === "rocket") {
+      list = ROCKET_TIERS;
+      unlockedSet = unlockedRockets;
+      equippedId = equippedRocket;
+      storageUnlockKey = "bb_unlocked_rockets";
+      storageEquipKey = "bb_eq_rocket";
     } else if (activeCustTab === "theme") {
       list = COLOR_THEMES;
       unlockedSet = unlockedThemes;
@@ -2324,6 +3010,7 @@
     list.forEach((item) => {
       const isUnlocked = unlockedSet.has(item.id);
       const isEquipped = equippedId === item.id;
+      const stageLocked = activeCustTab === "rocket" && item.unlockStage > maxUnlockedStage;
 
       const card = document.createElement("div");
       card.className = `cust-card${isEquipped ? " equipped" : ""}`;
@@ -2331,12 +3018,16 @@
       const swatchStyle = activeCustTab === "theme"
         ? `style="background: linear-gradient(135deg, ${item.roof}, ${item.trail});"`
         : "";
+      const tierBadge = activeCustTab === "rocket"
+        ? `<div class="cust-tier-badge">Stage ${item.unlockStage}+</div>`
+        : "";
 
       card.innerHTML = `
         <div class="cust-top">
           <div class="cust-swatch" ${swatchStyle}>${item.icon}</div>
           <div>
             <div class="cust-name">${item.name}</div>
+            ${tierBadge}
           </div>
         </div>
         <div class="cust-desc">${item.desc}</div>
@@ -2354,6 +3045,7 @@
         eqBtn.addEventListener("click", () => {
           if (activeCustTab === "fort") equippedFort = item.id;
           else if (activeCustTab === "crew") equippedCrew = item.id;
+          else if (activeCustTab === "rocket") equippedRocket = item.id;
           else equippedTheme = item.id;
           localStorage.setItem(storageEquipKey, item.id);
           sfx.click();
@@ -2362,6 +3054,13 @@
           if (gameState === "HOME") initMatch(currentStage, true);
         });
         actions.appendChild(eqBtn);
+      } else if (stageLocked) {
+        const lockBtn = document.createElement("button");
+        lockBtn.type = "button";
+        lockBtn.className = "mini-btn";
+        lockBtn.textContent = `🔒 Reach Stage ${item.unlockStage}`;
+        lockBtn.disabled = true;
+        actions.appendChild(lockBtn);
       } else {
         const buyBtn = document.createElement("button");
         buyBtn.type = "button";
@@ -2377,6 +3076,7 @@
           localStorage.setItem(storageUnlockKey, JSON.stringify([...unlockedSet]));
           if (activeCustTab === "fort") equippedFort = item.id;
           else if (activeCustTab === "crew") equippedCrew = item.id;
+          else if (activeCustTab === "rocket") equippedRocket = item.id;
           else equippedTheme = item.id;
           localStorage.setItem(storageEquipKey, item.id);
           sfx.coin();
@@ -2399,6 +3099,7 @@
               localStorage.setItem(storageUnlockKey, JSON.stringify([...unlockedSet]));
               if (activeCustTab === "fort") equippedFort = item.id;
               else if (activeCustTab === "crew") equippedCrew = item.id;
+              else if (activeCustTab === "rocket") equippedRocket = item.id;
               else equippedTheme = item.id;
               localStorage.setItem(storageEquipKey, item.id);
               sfx.coin();
@@ -2455,6 +3156,21 @@
         }
       },
       {
+        key: "squad",
+        title: "🪖 Gunner Squad",
+        lv: gunnerSquadCount,
+        maxLv: MAX_SQUAD_COUNT,
+        cost: getSquadUpgradeCost(gunnerSquadCount),
+        desc: `Active Window Gunners: ${gunnerSquadCount} / ${MAX_SQUAD_COUNT} (all surviving gunners fire staggered salvos)`,
+        apply: () => {
+          gunnerSquadCount = Math.min(MAX_SQUAD_COUNT, gunnerSquadCount + 1);
+          localStorage.setItem("bb_gunner_squad", String(gunnerSquadCount));
+          if (gameState === "HOME" && playerCastle) {
+            populateGunners(playerCastle, gunnerSquadCount);
+          }
+        }
+      },
+      {
         key: "power",
         title: "💥 Warhead Power",
         lv: powerLv,
@@ -2467,14 +3183,15 @@
     ];
 
     items.forEach((u) => {
-      const isMax = u.lv >= MAX_UPGRADE_LV;
-      const cost = getUpgradeCost(u.lv);
+      const maxLv = u.maxLv || MAX_UPGRADE_LV;
+      const isMax = u.lv >= maxLv;
+      const cost = u.cost !== undefined ? u.cost : getUpgradeCost(u.lv);
       const row = document.createElement("div");
       row.className = "upg-row";
       row.innerHTML = `
         <div class="upg-header">
           <span class="upg-title">${u.title}</span>
-          <span class="upg-lv">${isMax ? `MAX LV ${MAX_UPGRADE_LV}` : `LV ${u.lv} / ${MAX_UPGRADE_LV}`}</span>
+          <span class="upg-lv">${isMax ? `MAX LV ${maxLv}` : `LV ${u.lv} / ${maxLv}`}</span>
         </div>
         <div class="upg-desc">${u.desc}</div>
         <div class="upg-btns"></div>
@@ -2591,6 +3308,48 @@
         saveCoins(totalCoins + 150);
         sfx.coin();
         showToast("+150 Coins added!");
+      },
+      () => {
+        btn.disabled = false;
+      }
+    );
+  });
+
+  // In-Battle AdsGram Placements (64076): Free Drill Rocket Trial & Emergency Bastion Repair
+  document.getElementById("trial-rocket-ad-btn").addEventListener("click", () => {
+    if (trialUsedThisBattle || gameState !== "BATTLE") return;
+    const btn = document.getElementById("trial-rocket-ad-btn");
+    btn.disabled = true;
+    showRewardedAd(
+      () => {
+        trialUsedThisBattle = true;
+        trialRocketTier = currentStage >= 19 ? ROCKET_TIERS[4] : ROCKET_TIERS[2];
+        sfx.coin();
+        showToast(`${trialRocketTier.icon} ${trialRocketTier.name} equipped for this battle!`);
+        updateBattleHud();
+      },
+      () => {
+        btn.disabled = false;
+      }
+    );
+  });
+
+  document.getElementById("repair-ad-btn").addEventListener("click", () => {
+    if (repairUsedThisBattle || gameState !== "BATTLE" || !playerCastle) return;
+    const btn = document.getElementById("repair-ad-btn");
+    btn.disabled = true;
+    showRewardedAd(
+      () => {
+        repairUsedThisBattle = true;
+        const heal = Math.round(playerCastle.maxHp * 0.5);
+        playerCastle.hp = Math.min(playerCastle.maxHp, playerCastle.hp + heal);
+        buildCastleHull(playerCastle);
+        populateGunners(playerCastle, gunnerSquadCount);
+        spawnExplosion(playerCastle.x, playerCastle.y - 100, "#4ade80", 20, true);
+        spawnFloatText(playerCastle.x, playerCastle.y - 210, `+${heal} HP REPAIRED!`, "#4ade80");
+        sfx.coin();
+        showToast(`Bastion repaired +${heal} HP!`);
+        updateBattleHud();
       },
       () => {
         btn.disabled = false;
