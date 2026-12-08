@@ -40,11 +40,17 @@
       const tgId = window.Telegram?.WebApp?.initDataUnsafe?.user?.id;
       if (tgId) return String(tgId);
       const q = new URLSearchParams(window.location.search).get("uid");
-      if (q && q.trim()) return q.trim();
-      const ls = localStorage.getItem("tz_verified_uid");
-      if (ls && ls.trim()) return ls.trim();
+      if (q && q.trim() && q.trim() !== "guest_browser") {
+        try { localStorage.setItem("tz_uid", q.trim()); } catch (_) {}
+        return q.trim();
+      }
+      const ls = localStorage.getItem("tz_verified_uid") || localStorage.getItem("tz_uid");
+      if (ls && ls.trim() && ls.trim() !== "guest_browser") return ls.trim();
+      const generated = "web_" + Math.random().toString(36).slice(2, 10);
+      localStorage.setItem("tz_uid", generated);
+      return generated;
     } catch (_) {}
-    return "";
+    return "web_" + Math.random().toString(36).slice(2, 10);
   }
   function reportLiveWinner(gameTitle, rewardText, eventKey) {
     try {
@@ -206,14 +212,7 @@
   }
 
   function getUserId() {
-    const tgId = tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id;
-    if (tgId) return String(tgId);
-    let localUid = localStorage.getItem("tapzone_uid");
-    if (!localUid) {
-      localUid = "guest_" + Math.random().toString(36).slice(2, 10);
-      localStorage.setItem("tapzone_uid", localUid);
-    }
-    return localUid;
+    return getPlayerUid();
   }
 
   const uid = getUserId();
@@ -739,21 +738,32 @@
   }
 
   function saveCoins(newAmount) {
+    const delta = Math.floor(newAmount) - totalCoins;
     totalCoins = Math.max(0, Math.floor(newAmount));
     localStorage.setItem("tapzone_coins", String(totalCoins));
     renderCoinsAndBadges();
-    fetch(coinsUrl, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(totalCoins)
-    }).catch(() => {});
+    fetch(coinsUrl, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((remote) => {
+        const base = typeof remote === "number" ? Math.max(0, Math.floor(remote)) : Math.max(0, totalCoins - delta);
+        const next = Math.max(0, base + delta);
+        totalCoins = next;
+        localStorage.setItem("tapzone_coins", String(totalCoins));
+        renderCoinsAndBadges();
+        return fetch(coinsUrl, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(totalCoins)
+        });
+      })
+      .catch(() => {});
   }
 
-  fetch(coinsUrl)
+  fetch(coinsUrl, { cache: "no-store" })
     .then((r) => (r.ok ? r.json() : null))
     .then((remote) => {
-      if (typeof remote === "number" && remote > totalCoins) {
-        totalCoins = Math.floor(remote);
+      if (typeof remote === "number") {
+        totalCoins = Math.max(0, Math.floor(remote));
         localStorage.setItem("tapzone_coins", String(totalCoins));
         renderCoinsAndBadges();
       }
